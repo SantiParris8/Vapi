@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#102c29">
   <title>Vapi · Gestión de stock</title>
   <link rel="stylesheet" href="./styles.css?v=instant1">
-  <script type="module" src="./app.mjs?v=instant1"></script>
+  <script type="module" src="./app.mjs?v=instant2" data-vapi-entry></script>
 </head>
 <body>
   <aside class="sidebar">
@@ -32,6 +32,8 @@
       </div>
     </header>
     <div class="workspace">
+      <div id="update-banner" class="notice" hidden><span>Hay una versión nueva de Vapi.</span>
+        <a id="update-app" class="button secondary button-link" href="./">Actualizar Vapi</a></div>
       <div id="sync-banner" class="notice" hidden><span id="sync-status" role="status"></span>
         <button type="button" class="button secondary" id="retry">Reintentar guardado</button></div>
       <section id="view-stock" aria-labelledby="title-stock">

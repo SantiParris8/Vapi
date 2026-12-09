@@ -37,6 +37,7 @@ let editing;
 let deletion;
 let orderEditing;
 let toastTimer;
+let lastVersionCheck = 0;
 const selectedOrders = new Set();
 
 const escape = value => String(value).replace(/[&<>"']/g, char =>
@@ -259,7 +260,36 @@ function navigate() {
   }
   $('#breadcrumb').textContent = views[view];
   if (view === 'pedidos') void refreshRemote();
+  void checkVersion();
 }
+
+async function checkVersion() {
+  const banner = $('#update-banner');
+  if (!servedOnPages || document.hidden || !banner.hidden || Date.now() - lastVersionCheck < 60000) return;
+  lastVersionCheck = Date.now();
+  const home = new URL('./', import.meta.url);
+  try {
+    const latest = new URL(home);
+    latest.searchParams.set('release-check', String(lastVersionCheck));
+    const response = await fetch(latest, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    if (!response.ok) return;
+    const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const entry = html.querySelector('script[data-vapi-entry]')?.getAttribute('src');
+    if (!entry || new URL(entry, home).href === import.meta.url) return;
+    home.searchParams.set('actualizar', String(lastVersionCheck));
+    home.hash = location.hash;
+    $('#update-app').href = home.href;
+    banner.hidden = false;
+  } catch {
+    // Keep working when the deployment check cannot reach GitHub Pages.
+  }
+}
+
+$('#update-app').addEventListener('click', event => {
+  const destination = new URL(event.currentTarget.href);
+  destination.hash = location.hash;
+  event.currentTarget.href = destination.href;
+});
 
 const input = (label, name, attributes) => `<label>${label}<input name="${name}" ${attributes}></label>`;
 let suggestionId = 0;
@@ -1030,9 +1060,11 @@ async function refreshRemote({ duringDialog = false } = {}) {
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
+  void checkVersion();
   if (remote && pendingChanges(remote.repo).length) void syncPending();
   else void refreshRemote();
 });
 window.addEventListener('online', () => { void syncPending(); });
+window.addEventListener('pageshow', event => { if (event.persisted) void checkVersion(); });
 navigate();
 render();
