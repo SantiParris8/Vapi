@@ -2,6 +2,7 @@ import {
   applyOperation, empty, hasOperation, nameKey, purchaseTotal, readLedger, saleTotal, stockOf, uniqueNames,
 } from './model.mjs';
 import { connectGitHub } from './github.mjs';
+import { connectRelay } from './relay.mjs';
 
 const $ = selector => document.querySelector(selector);
 const views = { stock: 'Stock', compras: 'Compras', ventas: 'Ventas', ingresos: 'Ingresos' };
@@ -13,6 +14,7 @@ const pendingPrefix = repo => 'pending:' + repo.toLowerCase() + ':';
 const pendingKey = repo => Object.keys(localStorage)
   .find(key => key.startsWith('vapi:' + pendingPrefix(repo)))?.slice(5);
 const servedOnPages = location.hostname.endsWith('.github.io');
+const sharedKey = location.hostname === 'santiparris8.github.io' && /^\/vapi(?:\/|$)/i.test(location.pathname);
 const defaultRepo = servedOnPages
   ? location.hostname.split('.')[0] + '/' + (location.pathname.split('/')[1] || 'Vapi') + '-datos' : '';
 let preferredRepo = get('repo') || defaultRepo;
@@ -40,7 +42,8 @@ const metric = (label, value, icon) => `<article class="metric"><div class="metr
 const emptyState = (title, message, action = '') => `<div class="empty"><span class="empty-icon" aria-hidden="true">▣</span>
   <strong>${title}</strong><p>${message}</p>${action}</div>`;
 const buyButton = '<button class="button primary" type="button" data-start="purchase">＋ Registrar compra</button>';
-const githubButton = '<button class="button secondary" type="button" data-connect>Conectar con GitHub</button>';
+const githubButton = '<button class="button secondary" type="button" data-connect>'
+  + (sharedKey ? '🔑 Desbloquear' : 'Conectar con GitHub') + '</button>';
 const table = (headers, rows) => `<div class="table-wrap"><table><thead><tr>${headers.map(header =>
   '<th scope="col"' + (header.startsWith('#') ? ' class="numeric"' : '') + '>' + header.replace(/^#/, '') + '</th>').join('')}
   </tr></thead><tbody>${rows.map(row => '<tr>' + row.map((cell, index) =>
@@ -60,7 +63,9 @@ function renderStock() {
   const results = stock.filter(item => nameKey(item.brand + ' ' + flavorOf(item)).includes(search)
     && (filter === 'all' || (filter === 'available' ? item.quantity > 0 : item.quantity === 0)));
   let content;
-  if (mode === 'waiting') content = emptyState('Conectá tus registros', 'Ingresá tu token para consultar el stock compartido.', githubButton);
+  if (mode === 'waiting') content = sharedKey
+    ? emptyState('Vapi está bloqueado', 'Ingresá la llave para abrir tus registros compartidos.', githubButton)
+    : emptyState('Conectá tus registros', 'Ingresá tu token para consultar el stock compartido.', githubButton);
   else if (!stock.length) content = emptyState('Todavía no hay stock', 'Registrá una compra para empezar a cargar unidades.', buyButton);
   else if (!results.length) content = emptyState('Sin resultados', 'Probá con otra marca, sabor o filtro.');
   else content = table(['Marca', 'Sabor', '#Unidades', 'Estado'], results.map(item => [
@@ -117,7 +122,11 @@ function renderReport() {
 
 function renderConnection() {
   $('#connection').dataset.connected = String(mode === 'github');
-  $('#connection-label').textContent = { github: 'GitHub conectado', waiting: 'Conectar GitHub', local: 'Modo local' }[mode];
+  $('#connection-label').textContent = {
+    github: sharedKey ? 'Desbloqueado' : 'GitHub conectado',
+    waiting: sharedKey ? 'Desbloquear' : 'Conectar GitHub',
+    local: 'Modo local',
+  }[mode];
   const banner = $('#sync-banner');
   const pending = remote && pendingKey(remote.repo);
   banner.hidden = !pending;
@@ -384,23 +393,36 @@ async function syncPending() {
 
 function openConnection() {
   const form = $('#connection-form');
+  const showLock = sharedKey && mode === 'github';
   form.elements.repo.value = remote?.repo || preferredRepo;
   form.elements.token.value = '';
+  form.elements.pin.value = '';
+  form.elements.pin.disabled = !sharedKey || showLock;
+  $('#github-fields').hidden = $('#github-fields').disabled = sharedKey;
+  $('#pin-field').hidden = !sharedKey || showLock;
+  $('#lock').hidden = !showLock;
+  $('#lock').disabled = syncing;
+  $('#connect-submit').hidden = showLock;
+  $('#connect-submit').textContent = sharedKey ? 'Desbloquear' : 'Conectar';
+  $('#connection-active').hidden = !showLock;
+  $('#settings-title').textContent = showLock ? 'Vapi desbloqueado' : sharedKey ? 'Desbloquear Vapi' : 'Conexión con GitHub';
   $('#connection-error').textContent = '';
   $('#disconnect').hidden = mode === 'local';
   $('#disconnect').disabled = syncing;
   $('#settings').showModal();
+  if (sharedKey && !showLock) form.elements.pin.focus();
 }
 
 $('#connection-form').addEventListener('submit', async event => {
   event.preventDefault();
-  if (syncing) return;
+  if (syncing || (sharedKey && mode === 'github')) return;
   const form = event.currentTarget;
   const button = form.querySelector('[type="submit"]');
   button.disabled = $('#disconnect').disabled = true;
   $('#connection-error').textContent = '';
   try {
-    const connection = await connectGitHub(form.elements.repo.value, form.elements.token.value.trim());
+    const connection = sharedKey ? connectRelay(form.elements.pin.value)
+      : await connectGitHub(form.elements.repo.value, form.elements.token.value.trim());
     const data = await connection.read();
     set('repo', connection.repo);
     preferredRepo = connection.repo;
@@ -408,6 +430,7 @@ $('#connection-form').addEventListener('submit', async event => {
     ledger = data;
     mode = 'github';
     form.elements.token.value = '';
+    form.elements.pin.value = '';
     $('#settings').close();
     render();
     if (pendingKey(remote.repo)) void syncPending();
@@ -417,6 +440,15 @@ $('#connection-form').addEventListener('submit', async event => {
   } finally {
     button.disabled = $('#disconnect').disabled = false;
   }
+});
+
+$('#lock').addEventListener('click', () => {
+  if (syncing) return;
+  remote = undefined;
+  ledger = empty();
+  mode = 'waiting';
+  $('#settings').close();
+  render();
 });
 
 $('#disconnect').addEventListener('click', () => {

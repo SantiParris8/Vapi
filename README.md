@@ -5,8 +5,8 @@ Mini web para gestionar compras, ventas, stock e ingresos mensuales en pesos uru
 ## Usar la web publicada
 
 1. Abrí [Vapi](https://santiparris8.github.io/Vapi/).
-2. Creá un [token de acceso de GitHub de alcance limitado](https://github.com/settings/personal-access-tokens/new). Elegí el repositorio privado `SantiParris8/Vapi-datos` y asignale **Actions · Read and write** y **Contents · Read**.
-3. En Vapi, abrí **Conectar GitHub**, pegá el token y seleccioná **Conectar**. La web recuerda el nombre del repositorio. Al recargar la página hay que volver a ingresar el token.
+2. Tocá **🔑 Desbloquear** e ingresá tu llave para consultar, comprar y vender en el inventario compartido.
+3. Para cerrar el acceso, tocá **🔑 Desbloqueado** y luego **Bloquear**.
 
 **Modo local** guarda sus propios registros en ese navegador. Para trabajar con los datos compartidos, conectá GitHub antes de cargar registros.
 
@@ -17,5 +17,6 @@ Las unidades de una compra que queden sin asignar se guardan como **Sin sabor**.
 - Publicá `docs/` desde la rama `main` en **Settings → Pages → Deploy from a branch**.
 - Subí este proyecto también a un repositorio de datos **privado**, con **Actions** habilitado y `save.yml` en su rama predeterminada. Si lo llamás igual que el repositorio de Pages más el sufijo `-datos`, Vapi sugerirá su nombre automáticamente.
 - La web sirve archivos estáticos. El agente **Guardar en Vapi** valida las operaciones y guarda `data/ledger.json` en GitHub. El historial de Git conserva los cambios. Los datos del repositorio privado quedan fuera de los archivos publicados por Pages.
+- La instancia publicada usa `relay/worker.mjs` para mantener la credencial del servicio fuera de GitHub Pages. Alojá el Worker con `VAPI_KEY` y `VAPI_GITHUB_TOKEN` como secretos. El token fine-grained usa **Actions · Read and write** y **Contents · Read** solo en el repositorio privado de datos.
 
 Para servir la web en local, ejecutá `python -m http.server 8000 --directory docs` y abrí `http://localhost:8000`.

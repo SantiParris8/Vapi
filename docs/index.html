@@ -19,7 +19,7 @@
       <a href="#ingresos" data-view="ingresos"><span aria-hidden="true">▥</span> Ingresos</a>
     </nav>
     <button class="connection" id="connection" type="button">
-      <span class="status-dot"></span><span id="connection-label">Modo local</span><span aria-hidden="true">⚙</span>
+      <span class="status-dot"></span><span id="connection-label">Modo local</span><span aria-hidden="true">🔑</span>
     </button>
   </aside>
   <main>
@@ -91,15 +91,20 @@
     <header class="dialog-header"><h2 id="settings-title">Conexión con GitHub</h2><button class="close" type="button" aria-label="Cerrar">×</button></header>
     <form id="connection-form">
       <div class="dialog-body stack">
-        <p>Conectá el repositorio privado para compartir compras, ventas y stock entre dispositivos.</p>
-        <label>Repositorio de datos<input name="repo" required placeholder="usuario/Vapi-datos" autocomplete="off"></label>
-        <label>Token de GitHub<input type="password" name="token" required autocomplete="off" spellcheck="false"></label>
-        <p class="field-note">Permisos del token: Actions de lectura y escritura y Contents de lectura. Vapi conserva el token durante la sesión. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Crear token en GitHub</a></p>
+        <fieldset id="github-fields" class="stack">
+          <p>Conectá el repositorio privado para compartir compras, ventas y stock entre dispositivos.</p>
+          <label>Repositorio de datos<input name="repo" required placeholder="usuario/Vapi-datos" autocomplete="off"></label>
+          <label>Token de GitHub<input type="password" name="token" required autocomplete="off" spellcheck="false"></label>
+          <p class="field-note">Permisos del token: Actions de lectura y escritura y Contents de lectura. Vapi conserva el token durante la sesión. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Crear token en GitHub</a></p>
+        </fieldset>
+        <label id="pin-field" hidden>Llave de 8 dígitos<input type="password" name="pin" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required disabled autocomplete="off"></label>
+        <p id="connection-active" hidden>Ya podés registrar compras y ventas.</p>
       </div>
       <footer class="dialog-footer">
         <p id="connection-error" role="alert"></p>
         <button id="disconnect" type="button" class="button secondary" hidden>Usar modo local</button>
-        <button type="submit" class="button primary">Conectar</button>
+        <button id="lock" type="button" class="button primary" hidden>Bloquear</button>
+        <button id="connect-submit" type="submit" class="button primary">Conectar</button>
       </footer>
     </form>
   </dialog>
