@@ -103,7 +103,8 @@ function renderHistory() {
 function reportRange() {
   const period = $('#report-period').value;
   const current = today();
-  const month = $('#report-month').value || current.slice(0, 7);
+  const monthValue = $('#report-month').value;
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(monthValue) ? monthValue : current.slice(0, 7);
   const yearControl = $('#report-year');
   const selectedYear = yearControl.value || current.slice(0, 4);
   const years = [...new Set([current.slice(0, 4), ...ledger.sales.map(sale => sale.date.slice(0, 4))])].sort().reverse();
@@ -190,9 +191,14 @@ function navigate() {
 }
 
 const input = (label, name, attributes) => `<label>${label}<input name="${name}" ${attributes}></label>`;
-const suggest = (label, name, required = false) => `<label>${label}<span class="suggest-wrap">
-  <input name="${name}" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" maxlength="100" ${required ? 'required' : ''}>
-  <span class="suggestions" role="listbox" hidden></span></span></label>`;
+let suggestionId = 0;
+function suggest(label, name, required = false) {
+  const id = 'suggest-' + (++suggestionId);
+  return `<div class="suggest-field"><label for="${id}">${label}</label><div class="suggest-wrap">
+    <input id="${id}" name="${name}" role="combobox" aria-autocomplete="list" aria-expanded="false"
+      aria-controls="${id}-options" autocomplete="off" maxlength="100" ${required ? 'required' : ''}>
+    <div id="${id}-options" class="suggestions" role="listbox" aria-label="${label}" hidden></div></div></div>`;
+}
 const quantity = 'type="number" min="1" max="100000" step="1" required';
 const amount = 'type="number" min="0" max="1000000" step="0.01" inputmode="decimal"';
 const calendar = () => input('Fecha', 'date', 'type="date" required value="' + today() + '"');
@@ -238,15 +244,14 @@ function optionsFor(fieldName) {
   }
 }
 
-let suggestionId = 0;
 function bindSuggestions(scope) {
   for (const element of scope.querySelectorAll('[role="combobox"]')) {
     const list = element.nextElementSibling;
-    list.id = 'suggestions-' + (++suggestionId);
-    element.setAttribute('aria-controls', list.id);
     let selected = -1;
+    let gesture = null;
     function hide() {
       list.hidden = true;
+      selected = -1;
       element.setAttribute('aria-expanded', 'false');
       element.removeAttribute('aria-activedescendant');
     }
@@ -267,16 +272,44 @@ function bindSuggestions(scope) {
         button.id = list.id + '-' + index;
         button.setAttribute('role', 'option');
         button.textContent = value;
-        button.addEventListener('pointerdown', event => event.preventDefault());
-        button.addEventListener('click', () => pick(value));
         return button;
       }));
       list.hidden = !entries.length;
       element.setAttribute('aria-expanded', String(Boolean(entries.length)));
     }
+    function optionAt(target) {
+      const option = target?.closest('[role="option"]');
+      return !list.hidden && list.contains(option) ? option : null;
+    }
+    function endGesture(event) {
+      if (event.pointerId !== gesture?.pointerId) return;
+      const pressed = gesture.option;
+      gesture = null;
+      const option = event.type === 'pointerup'
+        ? optionAt(document.elementFromPoint(event.clientX, event.clientY)) : null;
+      if (option === pressed) pick(option.textContent);
+      else if (document.activeElement !== element) hide();
+    }
+    list.addEventListener('pointerdown', event => {
+      const option = optionAt(event.target);
+      if (!event.isPrimary || event.button !== 0 || !option) return;
+      // Keep options mounted through the input blur some touch browsers emit
+      // before the finger is lifted. Native scrolling still cancels the tap.
+      gesture = { pointerId: event.pointerId, option };
+      list.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    }, true);
+    list.addEventListener('pointerup', endGesture);
+    list.addEventListener('pointercancel', endGesture);
+    list.addEventListener('lostpointercapture', endGesture);
+    list.addEventListener('click', event => {
+      const option = optionAt(event.target);
+      if (option) pick(option.textContent);
+    });
     element.addEventListener('focus', show);
     element.addEventListener('input', show);
-    element.addEventListener('blur', hide);
+    element.addEventListener('click', () => { if (list.hidden) show(); });
+    element.addEventListener('blur', () => { if (!gesture) hide(); });
     element.addEventListener('keydown', event => {
       if (event.key === 'Escape' && !list.hidden) {
         event.preventDefault();
