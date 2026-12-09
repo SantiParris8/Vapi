@@ -1,0 +1,28 @@
+name: Guardar en Vapi
+run-name: Vapi ${{ inputs.operation_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      operation_id:
+        description: ID de la operación
+        required: true
+        type: string
+      operation:
+        description: Registro enviado por Vapi
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  save:
+    if: github.event.repository.private && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node scripts/save.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VAPI_OPERATION: ${{ inputs.operation }}

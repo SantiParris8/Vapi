@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="es-UY">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102c29">
+  <title>Vapi · Gestión de stock</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="wordmark" href="#stock"><span class="logo" aria-hidden="true">V</span>Vapi<span class="brand-dot">.</span></a>
+    <p class="nav-label">GESTIÓN</p>
+    <nav aria-label="Secciones">
+      <a href="#stock" data-view="stock"><span aria-hidden="true">▣</span> Stock</a>
+      <a href="#compras" data-view="compras"><span aria-hidden="true">↙</span> Compras</a>
+      <a href="#ventas" data-view="ventas"><span aria-hidden="true">↗</span> Ventas</a>
+      <a href="#ingresos" data-view="ingresos"><span aria-hidden="true">▥</span> Ingresos</a>
+    </nav>
+    <button class="connection" id="connection" type="button">
+      <span class="status-dot"></span><span id="connection-label">Modo local</span><span aria-hidden="true">⚙</span>
+    </button>
+  </aside>
+  <main>
+    <header class="topbar">
+      <span class="breadcrumb">Gestión <span aria-hidden="true">/</span> <strong id="breadcrumb">Stock</strong></span>
+      <div class="actions">
+        <button id="new-purchase" class="button secondary" type="button">＋ Compra</button>
+        <button id="new-sale" class="button primary" type="button">＋ Venta</button>
+      </div>
+    </header>
+    <div class="workspace">
+      <div id="sync-banner" class="notice" hidden></div>
+      <section id="view-stock" aria-labelledby="title-stock">
+        <div class="page-heading">
+          <h1 id="title-stock">Stock</h1>
+          <p>Consultá las unidades disponibles por marca y sabor.</p>
+        </div>
+        <div id="stock-metrics" class="metrics"></div>
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Inventario</h2>
+            <div class="filters">
+              <input type="search" id="stock-search" placeholder="Buscar marca o sabor" aria-label="Buscar marca o sabor">
+              <select id="stock-filter" aria-label="Filtrar stock">
+                <option value="all">Todo el stock</option>
+                <option value="available">Disponible</option>
+                <option value="out">Agotado</option>
+              </select>
+            </div>
+          </div>
+          <div id="stock-table"></div>
+        </div>
+      </section>
+      <section id="view-compras" aria-labelledby="title-compras" hidden>
+        <div class="page-heading">
+          <h1 id="title-compras">Compras</h1>
+          <p>Historial de entradas y costos de compra.</p>
+        </div>
+        <div class="panel"><div id="purchase-table"></div></div>
+      </section>
+      <section id="view-ventas" aria-labelledby="title-ventas" hidden>
+        <div class="page-heading">
+          <h1 id="title-ventas">Ventas</h1>
+          <p>Historial de ventas y métodos de pago.</p>
+        </div>
+        <div class="panel"><div id="sale-table"></div></div>
+      </section>
+      <section id="view-ingresos" aria-labelledby="title-ingresos" hidden>
+        <div class="page-heading month-heading">
+          <div><h1 id="title-ingresos">Ingresos</h1><p>Revisá las ventas registradas en el mes.</p></div>
+          <label class="month-label">Mes<input type="month" id="report-month"></label>
+        </div>
+        <div id="report-metrics" class="metrics"></div>
+        <div class="panel">
+          <div class="panel-header"><h2>Por método de pago</h2></div>
+          <div id="report-table"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <header class="dialog-header"><h2 id="editor-title"></h2><button class="close" type="button" aria-label="Cerrar">×</button></header>
+    <form id="record-form">
+      <div class="dialog-body" id="editor-body"></div>
+      <footer class="dialog-footer"><p id="record-error" role="alert"></p><button type="submit" class="button primary" id="save-record">Guardar</button></footer>
+    </form>
+  </dialog>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <header class="dialog-header"><h2 id="settings-title">Conexión con GitHub</h2><button class="close" type="button" aria-label="Cerrar">×</button></header>
+    <form id="connection-form">
+      <div class="dialog-body stack">
+        <p>Conectá el repositorio privado para compartir compras, ventas y stock entre dispositivos.</p>
+        <label>Repositorio de datos<input name="repo" required placeholder="usuario/Vapi-datos" autocomplete="off"></label>
+        <label>Token de GitHub<input type="password" name="token" required autocomplete="off" spellcheck="false"></label>
+        <p class="field-note">Permisos del token: Actions de lectura y escritura y Contents de lectura. Vapi conserva el token durante la sesión. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Crear token en GitHub</a></p>
+      </div>
+      <footer class="dialog-footer">
+        <p id="connection-error" role="alert"></p>
+        <button id="disconnect" type="button" class="button secondary" hidden>Usar modo local</button>
+        <button type="submit" class="button primary">Conectar</button>
+      </footer>
+    </form>
+  </dialog>
+  <p id="toast" class="toast" role="status" hidden></p>
+</body>
+</html>
