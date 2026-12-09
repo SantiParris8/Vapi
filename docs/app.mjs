@@ -232,6 +232,7 @@ function navigate() {
     $('nav [data-view="' + id + '"]').setAttribute('aria-current', id === view ? 'page' : 'false');
   }
   $('#breadcrumb').textContent = views[view];
+  if (view === 'pedidos') void refreshRemote();
 }
 
 const input = (label, name, attributes) => `<label>${label}<input name="${name}" ${attributes}></label>`;
@@ -801,6 +802,21 @@ $('#suggestion-items').addEventListener('click', event => {
 
 $('#add-buyer').addEventListener('click', () => orderEditor('buyer'));
 $('#order-filter').addEventListener('change', renderOrders);
+$('#refresh-orders').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    if (mode === 'waiting') openConnection();
+    else if (remote) {
+      if (await refreshRemote()) toast('Pedidos actualizados.');
+    } else {
+      ledger = localLedger();
+      render();
+    }
+  } finally {
+    button.disabled = false;
+  }
+});
 $('#order-editor-form').addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -883,18 +899,21 @@ window.addEventListener('storage', event => {
     render();
   }
 });
-document.addEventListener('visibilitychange', async () => {
-  if (document.hidden || !remote || syncing || $('#editor').open) return;
+async function refreshRemote() {
+  if (document.hidden || !remote || syncing || document.querySelector('dialog[open]')) return false;
   const connection = remote;
   try {
     const data = await connection.read();
     if (remote === connection && !syncing) {
       ledger = data;
       render();
+      return true;
     }
   } catch (error) {
     toast(error.message);
   }
-});
+  return false;
+}
+document.addEventListener('visibilitychange', () => { void refreshRemote(); });
 navigate();
 render();
