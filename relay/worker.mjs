@@ -1,4 +1,4 @@
-import { applyOperation, pricedStock, readLedger, usernameOf } from '../docs/model.mjs';
+import { applyOperation, buyerStock, readLedger, usernameOf } from '../docs/model.mjs';
 import { buyerHash } from '../docs/buyer-credentials.mjs';
 
 const pagesOrigin = 'https://santiparris8.github.io';
@@ -98,10 +98,8 @@ export default {
           return json({ message: 'Usuario o contraseña incorrectos.' }, 401);
         }
         if (request.method === 'GET' && pathname === '/buyer/catalog') {
-          const products = pricedStock(ledger).filter(item => item.quantity > 0 && item.unitUsd > 0)
-            .map(({ key, brand, flavor, quantity, unitUsd }) => ({ key, brand, flavor, quantity, unitUsd }));
           const orders = (ledger.orders ?? []).filter(item => item.buyer === buyer.username && item.status === 'pending');
-          return json({ name: buyer.name, products, orders });
+          return json({ name: buyer.name, products: buyerStock(ledger, buyer), discountBps: buyer.discountBps ?? 0, orders });
         }
         const orderId = pathname.match(/^\/buyer\/orders\/([a-f0-9-]{36})$/i)?.[1];
         if (request.method === 'GET' && orderId) {

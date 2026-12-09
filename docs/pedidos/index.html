@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#102c29">
   <title>Vapi · Pedidos B2B</title>
   <link rel="stylesheet" href="../styles.css?v=b2b1">
-  <link rel="stylesheet" href="./buyer.css">
-  <script type="module" src="./buyer.mjs"></script>
+  <link rel="stylesheet" href="./buyer.css?v=b2b2">
+  <script type="module" src="./buyer.mjs?v=b2b2"></script>
 </head>
 <body>
   <header class="buyer-header"><div class="buyer-shell">
@@ -26,7 +26,7 @@
     </section>
     <section id="catalog" aria-labelledby="catalog-title" hidden>
       <div class="page-heading catalog-heading">
-        <div><h1 id="catalog-title">Armá tu pedido</h1><p id="buyer-name"></p></div>
+        <div><h1 id="catalog-title">Armá tu pedido</h1><p id="buyer-name"></p><p id="buyer-discount" class="field-note" hidden></p></div>
         <input id="catalog-search" type="search" aria-label="Buscar marca o sabor" placeholder="Buscar marca o sabor">
       </div>
       <div id="buyer-status" class="buyer-status" role="status" hidden></div>

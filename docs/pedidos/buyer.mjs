@@ -1,5 +1,5 @@
-import { nameKey, orderTotal, usdRate, usernameOf } from '../model.mjs?v=b2b1';
-import { relayUrl } from '../relay.mjs?v=b2b1';
+import { nameKey, orderTotal, usdRate, usernameOf } from '../model.mjs?v=b2b2';
+import { relayUrl } from '../relay.mjs?v=b2b2';
 
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value).replace(/[&<>"']/g, char =>
@@ -7,6 +7,8 @@ const escape = value => String(value).replace(/[&<>"']/g, char =>
 const currency = code => new Intl.NumberFormat('es-UY', { style: 'currency', currency: code, currencyDisplay: code === 'USD' ? 'code' : 'symbol' });
 const dollars = currency('USD');
 const pesos = currency('UYU');
+const percent = new Intl.NumberFormat('es-UY', { style: 'percent', maximumFractionDigits: 2 });
+const discountText = value => percent.format(value / 10000) + ' de descuento';
 const usd = cents => dollars.format(cents / 100);
 const approx = cents => '≈ ' + pesos.format(cents * usdRate / 100);
 const label = item => item.brand + ' · ' + (item.flavor || 'Sin sabor');
@@ -79,7 +81,8 @@ function renderProducts() {
     return `<li data-product="${escape(item.key)}">
       <div><strong>${escape(item.brand)}</strong><span>${escape(item.flavor || 'Sin sabor')}</span>
         <span class="field-note">${item.quantity} disponibles</span></div>
-      <div class="product-price"><strong>${usd(item.unitUsd)}</strong><span class="field-note">${approx(item.unitUsd)}</span></div>
+      <div class="product-price">${item.listUnitUsd > item.unitUsd ? '<del class="field-note">' + usd(item.listUnitUsd) + '</del>' : ''}
+        <strong>${usd(item.unitUsd)}</strong><span class="field-note">${approx(item.unitUsd)}</span></div>
       <div class="stepper">
         <button type="button" data-step="-1" aria-label="Quitar una unidad de ${title}">−</button>
         <input type="number" min="0" max="${item.quantity}" step="1" inputmode="numeric"
@@ -94,8 +97,9 @@ function whatsapp(order) {
   const lines = order.items.map(item => '• ' + label(item) + ' × ' + item.quantity + ' — ' + usd(item.unitUsd * item.quantity));
   const total = orderTotal(order);
   const text = ['Hola, soy ' + order.customer + '. Armé el pedido Vapi #' + order.id.slice(0, 8) + ':',
-    ...lines, 'Total: ' + usd(total) + ' (' + approx(total) + ' UYU).', 'Quedo a la espera de confirmación.'].join('\n');
-  return 'https://wa.me/59898504348?text=' + encodeURIComponent(text);
+    ...lines, ...(order.discountBps ? ['Incluye ' + discountText(order.discountBps) + '.'] : []),
+    'Total: ' + usd(total) + ' (' + approx(total) + ' UYU).', 'Quedo a la espera de confirmación.'].join('\n');
+  return 'https://wa.me/59898055463?text=' + encodeURIComponent(text);
 }
 
 function renderPending(orders) {
@@ -110,6 +114,8 @@ function acceptCatalog(data) {
   const offered = new Map(products.map(item => [item.key, item.quantity]));
   for (const [key, quantity] of quantities) quantities.set(key, Math.min(quantity, offered.get(key) ?? 0));
   $('#buyer-name').textContent = data.name;
+  $('#buyer-discount').hidden = !data.discountBps;
+  $('#buyer-discount').textContent = data.discountBps ? 'Precios con ' + discountText(data.discountBps) + ' incluido.' : '';
   renderProducts();
   renderPending(data.orders);
 }

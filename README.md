@@ -20,7 +20,7 @@ En **Stock → Sugerencias** podés ocultar o volver a mostrar opciones del auto
 
 - El [portal de compradores](https://santiparris8.github.io/Vapi/pedidos/) muestra el stock disponible con el precio en USD y su equivalente aproximado en pesos uruguayos a $42 por dólar.
 - En **Stock**, el precio inicial de cada marca y sabor se estima al doble del costo unitario final de su compra más reciente. Podés fijar un precio en USD al registrar una compra para todos sus sabores, o usar **Editar precio** en Stock para ajustar cada variante.
-- En **Pedidos → Compradores**, creá un usuario y una contraseña por cliente. Al terminar la compra, el portal guarda el pedido como pendiente y abre WhatsApp con el detalle y el total.
+- En **Pedidos → Compradores**, creá un usuario, una contraseña y un descuento opcional por cliente. El descuento se aplica al precio unitario en USD. Al terminar la compra, el portal guarda el pedido como pendiente y abre WhatsApp con el detalle y el total.
 - Los pedidos pendientes conservan el precio cotizado y dejan las unidades disponibles. Al aceptar un pedido, se registra una venta y se descuenta el stock si alcanza para completarlo.
 
 Al cargar una compra, Vapi reparte el envío y los otros costos entre sus unidades. **Ingresos** muestra las ventas, el costo de las unidades vendidas y la ganancia bruta para el mes elegido, los últimos tres meses (incluido el actual) o un año. Para calcular el costo de cada venta, Vapi consume primero las unidades de la compra más antigua registrada de esa marca y sabor.

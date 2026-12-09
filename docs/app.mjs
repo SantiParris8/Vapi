@@ -1,9 +1,9 @@
 import {
   applyOperation, costOfSales, empty, hasOperation, nameKey, purchaseTotal, readLedger, saleTotal, stockOf, uniqueNames,
   orderTotal, pricedStock, stockKey, suggestionLabels, suggestionOptions, usdRate, usernameOf,
-} from './model.mjs?v=b2b1';
+} from './model.mjs?v=b2b2';
 import { connectGitHub } from './github.mjs';
-import { connectRelay } from './relay.mjs?v=b2b1';
+import { connectRelay } from './relay.mjs?v=b2b2';
 import { buyerHash, randomSalt } from './buyer-credentials.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -34,6 +34,7 @@ const escape = value => String(value).replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const currency = new Intl.NumberFormat('es-UY', { style: 'currency', currency: 'UYU' });
 const dollars = new Intl.NumberFormat('es-UY', { style: 'currency', currency: 'USD', currencyDisplay: 'code' });
+const percent = new Intl.NumberFormat('es-UY', { style: 'percent', maximumFractionDigits: 2 });
 const monthFormat = new Intl.DateTimeFormat('es-UY', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const money = cents => currency.format(cents / 100);
 const usd = cents => dollars.format(cents / 100);
@@ -104,6 +105,7 @@ function renderOrders() {
     <ul>${order.items.map(item => '<li>' + escape(item.brand + ' · ' + flavorOf(item)) + ' × ' + integer(item.quantity)
       + ' · ' + usd(item.unitUsd) + ' c/u</li>').join('')}</ul>
     <div class="order-heading"><div><strong>${usd(orderTotal(order))}</strong>
+      ${order.discountBps ? detail(percent.format(order.discountBps / 10000) + ' de descuento incluido') : ''}
       ${detail('≈ ' + money(orderTotal(order) * usdRate))}</div>
     ${order.status === 'pending' ? `<div class="actions">
       <button class="button primary" type="button" data-order-action="accept" data-id="${escape(order.id)}">Aceptar</button>
@@ -112,7 +114,8 @@ function renderOrders() {
     : emptyState('Sin pedidos en esta vista', 'Los pedidos de tus compradores aparecerán acá.', mode === 'waiting' ? githubButton : '');
   const buyers = ledger.buyers ?? [];
   $('#buyer-list').innerHTML = buyers.length ? '<div class="order-list">' + buyers.map(buyer => `<div class="order-card order-heading">
-    <div><strong>${escape(buyer.name)}</strong>${detail(buyer.username)}</div>
+    <div><strong>${escape(buyer.name)}</strong>
+      ${detail(buyer.username + ' · ' + percent.format((buyer.discountBps ?? 0) / 10000) + ' de descuento')}</div>
     <button class="button secondary" type="button" data-buyer="${escape(buyer.username)}">Editar acceso</button>
     </div>`).join('') + '</div>' : emptyState('Sin compradores', 'Creá un usuario y una contraseña para compartir el portal.');
 }
@@ -615,11 +618,14 @@ function orderEditor(type, item) {
     content.innerHTML = `<p>Compartí el usuario y la contraseña con tu comprador.</p>
       ${input('Usuario', 'username', 'required minlength="3" maxlength="40" autocapitalize="none" autocomplete="off" placeholder="comprador123"')}
       ${input('Nombre o empresa (opcional)', 'name', 'maxlength="100"')}
-      ${input(item ? 'Nueva contraseña' : 'Contraseña', 'password', 'type="password" required minlength="3" maxlength="96" autocomplete="new-password"')}`;
+      ${input('Descuento (%)', 'discount', 'type="number" min="0" max="100" step="0.01" inputmode="decimal" value="0"')}
+      ${input(item ? 'Nueva contraseña (opcional)' : 'Contraseña', 'password',
+    'type="password" minlength="3" maxlength="96" autocomplete="new-password"' + (item ? '' : ' required'))}`;
     if (item) {
       form.elements.username.value = item.username;
       form.elements.username.readOnly = true;
       form.elements.name.value = item.name;
+      form.elements.discount.value = (item.discountBps ?? 0) / 100;
     }
   } else {
     content.innerHTML = `<strong>${escape(item.customer)} · ${usd(orderTotal(item))}</strong>
@@ -832,10 +838,11 @@ $('#order-editor-form').addEventListener('submit', async event => {
       const username = usernameOf(form.elements.username.value);
       const name = form.elements.name.value;
       const password = form.elements.password.value;
-      const salt = randomSalt();
-      const passwordHash = await buyerHash(password, salt);
+      const discountBps = cents(form.elements.discount.value);
+      const salt = password ? randomSalt() : undefined;
+      const passwordHash = password ? await buyerHash(password, salt) : undefined;
       mutation = operation('buyer-save', {
-        username, name, salt, passwordHash, update: Boolean(item),
+        username, name, discountBps, salt, passwordHash, update: Boolean(item),
       });
     } else if (type === 'price') {
       mutation = operation('stock-price', { brand: item.brand, flavor: item.flavor, unitUsd: cents(form.elements.unitUsd.value) });

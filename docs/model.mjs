@@ -133,6 +133,15 @@ export function pricedStock(ledger) {
   });
 }
 
+export function buyerStock(ledger, buyer) {
+  const discount = buyer.discountBps ?? 0;
+  return pricedStock(ledger).filter(item => item.quantity > 0 && item.unitUsd > 0)
+    .map(({ key, brand, flavor, quantity, unitUsd }) => ({
+      key, brand, flavor, quantity, listUnitUsd: unitUsd,
+      unitUsd: Math.round(unitUsd * (10000 - discount) / 10000),
+    }));
+}
+
 export const hasOperation = (ledger, id) =>
   ledger.appliedOperations?.includes(id)
   || ledger.orders?.some(record => record.id === id)
@@ -276,25 +285,29 @@ function changePrice(ledger, { id, record }) {
 function saveBuyer(ledger, { id, record }) {
   const username = usernameOf(record.username);
   if (!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(username)) throw new Error('Ingresá un usuario válido de 3 a 40 caracteres.');
-  if (!/^[a-f0-9]{32}$/.test(record.salt) || !/^[a-f0-9]{64}$/.test(record.passwordHash)) {
-    throw new Error('La contraseña del comprador es inválida.');
-  }
   const buyers = ledger.buyers ?? [];
-  const exists = buyers.some(buyer => buyer.username === username);
-  if (exists !== Boolean(record.update)) {
-    throw new Error(exists ? 'Ese usuario ya existe.' : 'No encontré ese usuario.');
+  const existing = buyers.find(buyer => buyer.username === username);
+  if (Boolean(existing) !== Boolean(record.update)) {
+    throw new Error(existing ? 'Ese usuario ya existe.' : 'No encontré ese usuario.');
+  }
+  const replacingPassword = record.salt != null || record.passwordHash != null;
+  const salt = replacingPassword ? record.salt : existing?.salt;
+  const passwordHash = replacingPassword ? record.passwordHash : existing?.passwordHash;
+  if (!/^[a-f0-9]{32}$/.test(salt) || !/^[a-f0-9]{64}$/.test(passwordHash)) {
+    throw new Error('La contraseña del comprador es inválida.');
   }
   const buyer = {
     username, name: label(record.name, 'Nombre', false) || username,
-    salt: record.salt, passwordHash: record.passwordHash,
+    salt, passwordHash,
+    discountBps: integer(record.discountBps ?? existing?.discountBps ?? 0, 'Descuento', 0, 10000),
   };
-  return remember(ledger, id, { buyers: exists ? buyers.map(item => item.username === username ? buyer : item) : [...buyers, buyer] });
+  return remember(ledger, id, { buyers: existing ? buyers.map(item => item.username === username ? buyer : item) : [...buyers, buyer] });
 }
 
 function submitOrder(ledger, { id, record }) {
   const buyer = ledger.buyers?.find(item => item.username === record.buyer);
   if (!buyer) throw new Error('No encontré ese comprador.');
-  const available = new Map(pricedStock(ledger).map(item => [item.key, item]));
+  const available = new Map(buyerStock(ledger, buyer).map(item => [item.key, item]));
   const items = listOf(record.items, 1).map(item => {
     const brand = label(item.brand, 'Marca');
     const flavor = label(item.flavor, 'Sabor', false);
@@ -303,13 +316,16 @@ function submitOrder(ledger, { id, record }) {
     if (!product || product.quantity < quantity) {
       throw new Error('Stock insuficiente para ' + brand + ' · ' + (flavor || 'Sin sabor') + '.');
     }
-    if (!product.unitUsd || product.unitUsd !== item.unitUsd) {
+    if (product.unitUsd !== item.unitUsd) {
       throw new Error('Cambió el precio de ' + product.brand + ' · ' + (product.flavor || 'Sin sabor') + '. Actualizá el catálogo.');
     }
     product.quantity -= quantity;
-    return { brand: product.brand, flavor: product.flavor, quantity, unitUsd: product.unitUsd };
+    return { brand: product.brand, flavor: product.flavor, quantity, unitUsd: product.unitUsd, listUnitUsd: product.listUnitUsd };
   });
-  const order = { id, buyer: buyer.username, customer: buyer.name, date: dateOf(record.date), status: 'pending', items };
+  const order = {
+    id, buyer: buyer.username, customer: buyer.name, date: dateOf(record.date), status: 'pending',
+    discountBps: buyer.discountBps ?? 0, items,
+  };
   return { ...ledger, orders: [...(ledger.orders ?? []), order] };
 }
 
