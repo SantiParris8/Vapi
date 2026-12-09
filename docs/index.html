@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <meta name="theme-color" content="#102c29">
   <title>Vapi · Gestión de stock</title>
-  <link rel="stylesheet" href="./styles.css?v=b2b1">
-  <script type="module" src="./app.mjs?v=b2b2"></script>
+  <link rel="stylesheet" href="./styles.css?v=instant1">
+  <script type="module" src="./app.mjs?v=instant1"></script>
 </head>
 <body>
   <aside class="sidebar">
@@ -32,7 +32,8 @@
       </div>
     </header>
     <div class="workspace">
-      <div id="sync-banner" class="notice" hidden></div>
+      <div id="sync-banner" class="notice" hidden><span id="sync-status" role="status"></span>
+        <button type="button" class="button secondary" id="retry">Reintentar guardado</button></div>
       <section id="view-stock" aria-labelledby="title-stock">
         <div class="page-heading">
           <h1 id="title-stock">Stock</h1>
@@ -78,7 +79,8 @@
             <div class="panel-header"><h2>Pedidos B2B</h2><div class="filters report-filters"><label>Estado<select id="order-filter">
               <option value="pending">Pendientes</option><option value="accepted">Aceptados</option>
               <option value="rejected">Rechazados</option><option value="all">Todos</option>
-            </select></label><button type="button" class="button secondary" id="refresh-orders">Actualizar</button></div></div>
+            </select></label><button type="button" class="button secondary" id="refresh-orders">Actualizar</button></div>
+              <button type="button" class="button danger-outline" id="delete-orders" hidden>Eliminar pedidos</button></div>
             <div id="order-list"></div>
           </div>
           <div class="panel">

@@ -1,9 +1,9 @@
 import {
   applyOperation, costOfSales, empty, hasOperation, nameKey, purchaseTotal, readLedger, saleTotal, stockOf, uniqueNames,
   orderTotal, pricedStock, stockKey, suggestionLabels, suggestionOptions, usdRate, usernameOf,
-} from './model.mjs?v=b2b2';
+} from './model.mjs?v=instant1';
 import { connectGitHub } from './github.mjs';
-import { connectRelay } from './relay.mjs?v=b2b2';
+import { connectRelay } from './relay.mjs?v=instant1';
 import { buyerHash, randomSalt } from './buyer-credentials.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -13,8 +13,13 @@ const set = (key, value) => localStorage.setItem('vapi:' + key, value);
 const remove = key => localStorage.removeItem('vapi:' + key);
 const localLedger = () => get('local') ? readLedger(JSON.parse(get('local'))) : empty();
 const pendingPrefix = repo => 'pending:' + repo.toLowerCase() + ':';
-const pendingKey = repo => Object.keys(localStorage)
-  .find(key => key.startsWith('vapi:' + pendingPrefix(repo)))?.slice(5);
+function pendingChanges(repo) {
+  const prefix = 'vapi:' + pendingPrefix(repo);
+  return Object.keys(localStorage).filter(key => key.startsWith(prefix))
+    .map(key => ({ key: key.slice(5), entry: JSON.parse(localStorage.getItem(key)) }))
+    .filter(item => item.entry)
+    .sort((a, b) => (a.entry.queuedAt ?? 0) - (b.entry.queuedAt ?? 0) || a.key.localeCompare(b.key));
+}
 const servedOnPages = location.hostname.endsWith('.github.io');
 const sharedKey = location.hostname === 'santiparris8.github.io' && /^\/vapi(?:\/|$)/i.test(location.pathname);
 const defaultRepo = servedOnPages
@@ -23,12 +28,16 @@ let preferredRepo = get('repo') || defaultRepo;
 let mode = preferredRepo ? 'waiting' : 'local';
 let ledger = mode === 'local' ? localLedger() : empty();
 let remote;
+let remoteLedger;
 let syncing = false;
+let syncMessage = '';
+let syncTimer;
 let kind;
 let editing;
 let deletion;
 let orderEditing;
 let toastTimer;
+const selectedOrders = new Set();
 
 const escape = value => String(value).replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -97,10 +106,15 @@ function renderStock() {
 function renderOrders() {
   const filter = $('#order-filter').value;
   const orders = inDateOrder(ledger.orders ?? []).filter(order => filter === 'all' || order.status === filter);
+  const shown = new Set(orders.map(order => order.id));
+  for (const id of selectedOrders) if (!shown.has(id)) selectedOrders.delete(id);
+  renderOrderSelection();
   const status = { pending: 'Pendiente', accepted: 'Aceptado', rejected: 'Rechazado' };
   $('#order-list').innerHTML = orders.length ? '<div class="order-list">' + orders.map(order => `<article class="order-card">
-    <div class="order-heading"><div><strong>${escape(order.customer)}</strong>
-      ${detail(displayDate(order.date) + ' · #' + order.id.slice(0, 8))}</div>
+    <div class="order-heading"><label class="order-select">
+      <input type="checkbox" data-select-order="${escape(order.id)}" ${selectedOrders.has(order.id) ? 'checked' : ''}
+        aria-label="Seleccionar pedido de ${escape(order.customer)} #${escape(order.id.slice(0, 8))}">
+      <span><strong>${escape(order.customer)}</strong>${detail(displayDate(order.date) + ' · #' + order.id.slice(0, 8))}</span></label>
       <span class="tag ${order.status === 'rejected' ? 'out' : ''}">${status[order.status]}</span></div>
     <ul>${order.items.map(item => '<li>' + escape(item.brand + ' · ' + flavorOf(item)) + ' × ' + integer(item.quantity)
       + ' · ' + usd(item.unitUsd) + ' c/u</li>').join('')}</ul>
@@ -118,6 +132,12 @@ function renderOrders() {
       ${detail(buyer.username + ' · ' + percent.format((buyer.discountBps ?? 0) / 10000) + ' de descuento')}</div>
     <button class="button secondary" type="button" data-buyer="${escape(buyer.username)}">Editar acceso</button>
     </div>`).join('') + '</div>' : emptyState('Sin compradores', 'Creá un usuario y una contraseña para compartir el portal.');
+}
+
+function renderOrderSelection() {
+  const button = $('#delete-orders');
+  button.hidden = selectedOrders.size === 0;
+  button.textContent = selectedOrders.size === 1 ? 'Eliminar pedido' : 'Eliminar ' + selectedOrders.size + ' pedidos';
 }
 
 function renderHistory() {
@@ -212,10 +232,13 @@ function renderConnection() {
     local: 'Modo local',
   }[mode];
   const banner = $('#sync-banner');
-  const pending = remote && pendingKey(remote.repo);
+  const pending = remote ? pendingChanges(remote.repo).length : 0;
   banner.hidden = !pending;
-  if (pending) banner.innerHTML = syncing ? '<span>GitHub está procesando el registro…</span>' :
-    '<span>Hay un registro pendiente de confirmación.</span><button type="button" class="button secondary" id="retry">Confirmar guardado</button>';
+  if (!pending) return;
+  const label = pending === 1 ? '1 cambio pendiente' : integer(pending) + ' cambios pendientes';
+  const message = syncing ? 'Guardando en GitHub…' : syncMessage || 'Esperando sincronización.';
+  $('#sync-status').textContent = label + ' · ' + message;
+  $('#retry').hidden = syncing;
 }
 
 function render() {
@@ -491,10 +514,6 @@ function canChange() {
     openConnection();
     return false;
   }
-  if (syncing || (remote && pendingKey(remote.repo))) {
-    toast('Confirmá el cambio pendiente antes de hacer otro.');
-    return false;
-  }
   return true;
 }
 
@@ -554,12 +573,10 @@ function renderSuggestions() {
   }
   const brand = type === 'flavor' ? brandField.value : '';
   const options = suggestionOptions(ledger, type, brand, true);
-  const busy = syncing || (remote && pendingKey(remote.repo));
   $('#suggestion-items').innerHTML = options.length ? options.map(({ value, hidden }) =>
     `<li><span>${escape(value)}${hidden ? detail('Oculta') : ''}</span>
     <button type="button" class="button secondary" data-suggestion="${hidden ? 'show' : 'hide'}"
-      data-value="${escape(value)}" aria-label="${hidden ? 'Mostrar' : 'Ocultar'} ${escape(value)}"
-      ${busy ? 'disabled' : ''}>${hidden ? 'Mostrar' : 'Ocultar'}</button></li>`).join('')
+      data-value="${escape(value)}" aria-label="${hidden ? 'Mostrar' : 'Ocultar'} ${escape(value)}">${hidden ? 'Mostrar' : 'Ocultar'}</button></li>`).join('')
     : '<li class="field-note">Todavía no hay opciones en esta lista.</li>';
 }
 
@@ -587,7 +604,7 @@ function completionMessage(operationKind, destination) {
     'purchase-delete': 'Compra eliminada', 'sale-delete': 'Venta eliminada',
     'suggestion-hide': 'Sugerencia oculta', 'suggestion-show': 'Sugerencia visible',
     'stock-price': 'Precio guardado', 'buyer-save': 'Acceso de comprador guardado',
-    'order-accept': 'Pedido aceptado', 'order-reject': 'Pedido rechazado',
+    'order-accept': 'Pedido aceptado', 'order-reject': 'Pedido rechazado', 'orders-delete': 'Eliminación aplicada',
   };
   return messages[operationKind] + ' ' + destination + '.';
 }
@@ -596,15 +613,17 @@ function orderEditor(type, item) {
   if (!canChange()) return;
   orderEditing = { type, item };
   const name = type === 'price' ? 'Editar precio de venta' : type === 'buyer' ? (item ? 'Editar acceso' : 'Agregar comprador')
-    : type === 'accept' ? 'Aceptar pedido' : 'Rechazar pedido';
+    : type === 'delete' ? 'Eliminar pedidos' : type === 'accept' ? 'Aceptar pedido' : 'Rechazar pedido';
   $('#order-editor-title').textContent = name;
   $('#order-editor-error').textContent = '';
   const form = $('#order-editor-form');
   const content = $('#order-editor-body');
   const button = $('#order-editor-submit');
-  button.textContent = type === 'accept' ? 'Aceptar pedido' : type === 'reject' ? 'Rechazar pedido' : 'Guardar';
-  button.classList.toggle('danger', type === 'reject');
-  button.classList.toggle('primary', type !== 'reject');
+  const destructive = type === 'reject' || type === 'delete';
+  button.textContent = type === 'delete' ? 'Confirmar eliminación' : type === 'accept' ? 'Aceptar pedido'
+    : type === 'reject' ? 'Rechazar pedido' : 'Guardar';
+  button.classList.toggle('danger', destructive);
+  button.classList.toggle('primary', !destructive);
 
   if (type === 'price') {
     content.innerHTML = `<strong>${escape(item.brand + ' · ' + flavorOf(item))}</strong>
@@ -627,6 +646,12 @@ function orderEditor(type, item) {
       form.elements.name.value = item.name;
       form.elements.discount.value = (item.discountBps ?? 0) / 100;
     }
+  } else if (type === 'delete') {
+    const count = item.length;
+    content.innerHTML = '<strong>' + (count === 1 ? '1 pedido seleccionado' : integer(count) + ' pedidos seleccionados') + '</strong>'
+      + '<p>Los pedidos se eliminarán del historial.</p>'
+      + (item.some(order => order.status === 'accepted')
+        ? '<p>Se eliminarán las ventas vinculadas. Sus unidades volverán al stock y se actualizarán los ingresos.</p>' : '');
   } else {
     content.innerHTML = `<strong>${escape(item.customer)} · ${usd(orderTotal(item))}</strong>
       <p>${type === 'accept' ? 'Se registrará una venta y se descontarán las unidades.' : 'El pedido quedará rechazado y el stock seguirá disponible.'}</p>
@@ -639,6 +664,7 @@ function orderEditor(type, item) {
 
 function submitChange(mutation) {
   if (mode === 'local') ledger = localLedger();
+  else ledger = previewRemote();
   const next = applyOperation(ledger, mutation);
   if (mode === 'local') {
     set('local', JSON.stringify(next));
@@ -646,56 +672,98 @@ function submitChange(mutation) {
     render();
     toast(completionMessage(mutation.kind, 'en este navegador'));
   } else {
-    set(pendingPrefix(remote.repo) + mutation.id, JSON.stringify({ operation: mutation, runId: null }));
+    const queued = pendingChanges(remote.repo);
+    const queuedAt = Math.max(Date.now(), ...queued.map(item => (item.entry.queuedAt ?? 0) + 1));
+    set(pendingPrefix(remote.repo) + mutation.id, JSON.stringify({ operation: mutation, runId: null, queuedAt }));
+    ledger = next;
+    render();
+    toast(completionMessage(mutation.kind, 'en Vapi') + ' Guardado pendiente.');
     void syncPending();
   }
 }
 
-async function syncPending() {
-  if (syncing || !remote) return;
-  const key = pendingKey(remote.repo);
-  if (!key) return;
-  const pending = JSON.parse(get(key) || 'null');
-  if (!pending) return;
-  syncing = true;
-  renderConnection();
-  if ($('#suggestion-manager').open) {
-    renderSuggestions();
-    $('#suggestion-status').textContent = 'Guardando el cambio…';
+function previewRemote() {
+  let preview = remoteLedger;
+  for (const { entry } of pendingChanges(remote.repo)) {
+    try {
+      preview = applyOperation(preview, entry.operation);
+    } catch {
+      // Dependent changes are checked again against GitHub in queue order.
+    }
   }
-  try {
-    ledger = await remote.read();
-    if (!hasOperation(ledger, pending.operation.id)) {
-      if (!pending.runId) {
+  return preview;
+}
+
+function renderRemote() {
+  ledger = previewRemote();
+  render();
+}
+
+async function drainChanges(connection) {
+  remoteLedger = await connection.read();
+  while (remote === connection) {
+    const first = pendingChanges(connection.repo)[0];
+    if (!first) return false;
+    const { key, entry } = first;
+    const mutation = entry.operation;
+    if (!hasOperation(remoteLedger, mutation.id)) {
+      if (!entry.runId) {
         try {
-          applyOperation(ledger, pending.operation);
+          applyOperation(remoteLedger, mutation);
         } catch (error) {
           remove(key);
-          toast(error.message);
-          return;
+          renderRemote();
+          toast(error.message + ' Se revirtió ese cambio.');
+          continue;
         }
-        pending.runId = await remote.dispatch(pending.operation);
-        set(key, JSON.stringify(pending));
+        entry.runId = await connection.dispatch(mutation);
+        if (get(key)) set(key, JSON.stringify(entry));
+        renderConnection();
       }
-      const outcome = await remote.confirm(pending.operation.id, pending.runId);
-      if (outcome.ledger) ledger = outcome.ledger;
+      const outcome = await connection.confirm(mutation.id, entry.runId);
+      if (outcome.ledger) remoteLedger = outcome.ledger;
+      if (outcome.result === 'pending') {
+        syncMessage = 'GitHub sigue procesando el guardado.';
+        return true;
+      }
       if (outcome.result === 'failed') {
         remove(key);
-        toast('GitHub rechazó el registro. Revisá el stock o la ejecución en Actions.');
-        return;
-      }
-      if (outcome.result === 'pending') {
-        toast('GitHub sigue procesando el registro. Podés volver a confirmar en unos segundos.');
-        return;
+        renderRemote();
+        toast('GitHub rechazó un cambio. Se revirtió ese cambio y se continuó con la cola.');
+        continue;
       }
     }
     remove(key);
-    toast(completionMessage(pending.operation.kind, 'en GitHub'));
+    renderRemote();
+    toast(completionMessage(mutation.kind, 'en GitHub'));
+  }
+  return false;
+}
+
+async function syncPending() {
+  if (syncing || !remote || !pendingChanges(remote.repo).length) return;
+  const connection = remote;
+  clearTimeout(syncTimer);
+  syncing = true;
+  syncMessage = '';
+  renderConnection();
+  let retry = false;
+  try {
+    retry = navigator.locks
+      ? await navigator.locks.request(pendingPrefix(connection.repo), { ifAvailable: true },
+        lock => lock ? drainChanges(connection) : true)
+      : await drainChanges(connection);
   } catch (error) {
-    toast(error.message + ' El registro sigue pendiente.');
+    syncMessage = error.message;
+    retry = true;
   } finally {
     syncing = false;
-    render();
+    if (remote === connection) {
+      renderRemote();
+      if (retry && pendingChanges(connection.repo).length) syncTimer = setTimeout(() => {
+        if (remote === connection) void syncPending();
+      }, 9000);
+    }
   }
 }
 
@@ -735,13 +803,13 @@ $('#connection-form').addEventListener('submit', async event => {
     set('repo', connection.repo);
     preferredRepo = connection.repo;
     remote = connection;
-    ledger = data;
+    remoteLedger = data;
     mode = 'github';
     form.elements.token.value = '';
     form.elements.pin.value = '';
     $('#settings').close();
-    render();
-    if (pendingKey(remote.repo)) void syncPending();
+    renderRemote();
+    if (pendingChanges(remote.repo).length) void syncPending();
     else toast('Registros de GitHub cargados.');
   } catch (error) {
     $('#connection-error').textContent = error.message;
@@ -752,7 +820,9 @@ $('#connection-form').addEventListener('submit', async event => {
 
 $('#lock').addEventListener('click', () => {
   if (syncing) return;
+  clearTimeout(syncTimer);
   remote = undefined;
+  remoteLedger = undefined;
   ledger = empty();
   mode = 'waiting';
   $('#settings').close();
@@ -760,7 +830,10 @@ $('#lock').addEventListener('click', () => {
 });
 
 $('#disconnect').addEventListener('click', () => {
+  if (syncing) return;
+  clearTimeout(syncTimer);
   remote = undefined;
+  remoteLedger = undefined;
   ledger = localLedger();
   mode = 'local';
   $('#settings').close();
@@ -807,7 +880,27 @@ $('#suggestion-items').addEventListener('click', event => {
 });
 
 $('#add-buyer').addEventListener('click', () => orderEditor('buyer'));
-$('#order-filter').addEventListener('change', renderOrders);
+$('#order-filter').addEventListener('change', () => {
+  selectedOrders.clear();
+  renderOrders();
+});
+$('#order-list').addEventListener('change', event => {
+  const control = event.target.closest('[data-select-order]');
+  if (!control) return;
+  if (control.checked) {
+    if (selectedOrders.size >= 50) {
+      control.checked = false;
+      toast('Podés seleccionar hasta 50 pedidos por vez.');
+      return;
+    }
+    selectedOrders.add(control.dataset.selectOrder);
+  } else selectedOrders.delete(control.dataset.selectOrder);
+  renderOrderSelection();
+});
+$('#delete-orders').addEventListener('click', () => {
+  const orders = (ledger.orders ?? []).filter(order => selectedOrders.has(order.id));
+  if (orders.length) orderEditor('delete', orders);
+});
 $('#refresh-orders').addEventListener('click', async event => {
   const button = event.currentTarget;
   button.disabled = true;
@@ -846,6 +939,10 @@ $('#order-editor-form').addEventListener('submit', async event => {
       });
     } else if (type === 'price') {
       mutation = operation('stock-price', { brand: item.brand, flavor: item.flavor, unitUsd: cents(form.elements.unitUsd.value) });
+    } else if (type === 'delete') {
+      mutation = operation('orders-delete', {
+        orders: item.map(({ id, status, saleId }) => ({ id, status, saleId })),
+      });
     } else {
       mutation = operation('order-' + type, {
         orderId: item.id, date: today(), payment: form.elements.payment?.value,
@@ -905,15 +1002,25 @@ window.addEventListener('storage', event => {
     ledger = localLedger();
     render();
   }
+  if (remote && event.key?.startsWith('vapi:' + pendingPrefix(remote.repo))) {
+    if (event.newValue) {
+      renderRemote();
+      void syncPending();
+    } else {
+      renderConnection();
+      if (!syncing) void refreshRemote({ duringDialog: true });
+    }
+  }
 });
-async function refreshRemote() {
-  if (document.hidden || !remote || syncing || document.querySelector('dialog[open]')) return false;
+async function refreshRemote({ duringDialog = false } = {}) {
+  if (document.hidden || !remote || syncing || (!duringDialog && document.querySelector('dialog[open]'))) return false;
   const connection = remote;
+  const previous = remoteLedger;
   try {
     const data = await connection.read();
-    if (remote === connection && !syncing) {
-      ledger = data;
-      render();
+    if (remote === connection && !syncing && remoteLedger === previous) {
+      remoteLedger = data;
+      renderRemote();
       return true;
     }
   } catch (error) {
@@ -921,6 +1028,11 @@ async function refreshRemote() {
   }
   return false;
 }
-document.addEventListener('visibilitychange', () => { void refreshRemote(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (remote && pendingChanges(remote.repo).length) void syncPending();
+  else void refreshRemote();
+});
+window.addEventListener('online', () => { void syncPending(); });
 navigate();
 render();

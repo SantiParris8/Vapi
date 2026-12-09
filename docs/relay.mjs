@@ -1,4 +1,4 @@
-import { hasOperation, readLedger } from './model.mjs?v=b2b2';
+import { hasOperation, readLedger } from './model.mjs?v=instant1';
 
 export const relayUrl = 'https://vapi-guardado.santiiparrisopen.chatgpt.site';
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));

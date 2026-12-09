@@ -171,6 +171,8 @@ label input, label select { font-weight: 400; }
 .order-card { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; }
 .order-card ul { margin: 0; padding-left: 20px; line-height: 1.55; }
 .order-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: start; }
+.order-select { display: flex; align-items: center; gap: 11px; cursor: pointer; }
+.order-select input { width: 18px; height: 18px; min-height: 18px; flex: none; margin: 0; accent-color: var(--green); }
 .stock-price { margin-top: 8px; }
 .stock-price .button { min-height: 36px; padding: 4px 8px; font-size: .84rem; }
 #suggestion-status:empty { display: none; }

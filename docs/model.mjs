@@ -255,6 +255,8 @@ export function applyOperation(ledger, operation) {
     case 'order-accept':
     case 'order-reject':
       return decideOrder(ledger, operation);
+    case 'orders-delete':
+      return deleteOrders(ledger, operation);
     default:
       throw new Error('Tipo de registro inválido.');
   }
@@ -342,6 +344,29 @@ function decideOrder(ledger, { id, kind, record }) {
     payment: record.payment, items: order.items.map(item => ({ ...item, unitPrice: item.unitUsd * usdRate })),
   });
   return { ...ledger, orders, sales: [...ledger.sales, { id, date: dateOf(record.date), orderId: order.id, ...sale }] };
+}
+
+function deleteOrders(ledger, { id, record }) {
+  const orders = ledger.orders ?? [];
+  const current = new Map(orders.map(order => [order.id, order]));
+  const removed = new Set();
+  for (const target of listOf(record.orders, 1)) {
+    const order = current.get(target.id);
+    if (!order) continue;
+    if (order.status !== target.status || order.saleId !== target.saleId) {
+      throw new Error('Uno de los pedidos cambió. Volvé a seleccionarlo antes de eliminarlo.');
+    }
+    removed.add(order.id);
+  }
+  const linkedIds = new Set(orders.filter(order => removed.has(order.id)).map(order => order.saleId).filter(Boolean));
+  const deletedSales = ledger.sales.filter(sale => linkedIds.has(sale.id) && removed.has(sale.orderId));
+  const deletedSaleIds = new Set(deletedSales.map(sale => sale.id));
+  return {
+    ...ledger,
+    orders: orders.filter(order => !removed.has(order.id)),
+    sales: ledger.sales.filter(sale => !deletedSaleIds.has(sale.id)),
+    appliedOperations: [...(ledger.appliedOperations ?? []), id, ...removed, ...deletedSaleIds],
+  };
 }
 
 function changeRecord(ledger, { id, kind, record, targetId, expectedRevision }) {

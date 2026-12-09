@@ -1,4 +1,4 @@
-import { applyOperation, buyerStock, readLedger, usernameOf } from '../docs/model.mjs';
+import { applyOperation, buyerStock, hasOperation, readLedger, usernameOf } from '../docs/model.mjs';
 import { buyerHash } from '../docs/buyer-credentials.mjs';
 
 const pagesOrigin = 'https://santiparris8.github.io';
@@ -7,7 +7,7 @@ const text = new TextEncoder();
 const mutationKinds = new Set([
   'purchase', 'sale', 'purchase-update', 'sale-update', 'purchase-delete', 'sale-delete',
   'suggestion-hide', 'suggestion-show',
-  'stock-price', 'buyer-save', 'order-accept', 'order-reject',
+  'stock-price', 'buyer-save', 'order-accept', 'order-reject', 'orders-delete',
 ]);
 const uuid = /^[a-f0-9-]{36}$/i;
 
@@ -114,6 +114,7 @@ export default {
           if (!uuid.test(input?.id)) return json({ message: 'El pedido es inválido.' }, 400);
           const existing = ledger.orders?.find(item => item.id === input.id);
           if (existing) return existing.buyer === buyer.username ? json({ order: existing }) : json({ message: 'El pedido es inválido.' }, 409);
+          if (hasOperation(ledger, input.id)) return json({ message: 'El pedido ya no está disponible. Armá uno nuevo.' }, 409);
           const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Montevideo' }).format(new Date());
           const operation = { id: input.id, kind: 'order-submit', record: { buyer: buyer.username, date, items: input.items } };
           try { applyOperation(ledger, operation); } catch (error) { return json({ message: error.message }, 409); }
