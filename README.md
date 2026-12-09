@@ -10,7 +10,9 @@ Mini web para gestionar compras, ventas, stock e ingresos mensuales en pesos uru
 
 **Modo local** guarda sus propios registros en ese navegador. Para trabajar con los datos compartidos, conectá GitHub antes de cargar registros.
 
-Las unidades de una compra que queden sin asignar se guardan como **Sin sabor**. La web sugiere marcas, sabores de la marca elegida, proveedores, clientes, vendedores, métodos de pago y conceptos de costos a partir del historial. En **Ingresos**, el importe corresponde a las ventas del mes seleccionado.
+Las unidades de una compra que queden sin asignar se guardan como **Sin sabor**. La web sugiere marcas, sabores de la marca elegida, proveedores, clientes, vendedores, métodos de pago y conceptos de costos a partir del historial.
+
+Al cargar una compra, Vapi reparte el envío y los otros costos entre sus unidades. **Ingresos** muestra las ventas, el costo de las unidades vendidas y la ganancia bruta para el mes elegido, los últimos tres meses (incluido el actual) o un año. Para calcular el costo de cada venta, Vapi consume primero las unidades de la compra más antigua registrada de esa marca y sabor.
 
 ## Publicar otra instancia
 

@@ -1,5 +1,5 @@
 import {
-  applyOperation, empty, hasOperation, nameKey, purchaseTotal, readLedger, saleTotal, stockOf, uniqueNames,
+  applyOperation, costOfSales, empty, hasOperation, nameKey, purchaseTotal, readLedger, saleTotal, stockOf, uniqueNames,
 } from './model.mjs';
 import { connectGitHub } from './github.mjs';
 import { connectRelay } from './relay.mjs';
@@ -28,6 +28,7 @@ let toastTimer;
 const escape = value => String(value).replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const currency = new Intl.NumberFormat('es-UY', { style: 'currency', currency: 'UYU' });
+const monthFormat = new Intl.DateTimeFormat('es-UY', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const money = cents => currency.format(cents / 100);
 const integer = number => number.toLocaleString('es-UY');
 const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Montevideo' }).format(new Date());
@@ -37,8 +38,9 @@ const units = record => sum(record.items, item => item.quantity);
 const inDateOrder = records => [...records].reverse().sort((a, b) => b.date.localeCompare(a.date));
 const flavorOf = item => item.flavor || 'Sin sabor';
 const detail = value => '<span class="detail">' + escape(value) + '</span>';
-const metric = (label, value, icon) => `<article class="metric"><div class="metric-label">${label}
-  <span aria-hidden="true" class="metric-mark">${icon}</span></div><strong>${value}</strong></article>`;
+const metric = (label, value, icon, negative = false) => `<article class="metric"><div class="metric-label">${label}
+  <span aria-hidden="true" class="metric-mark">${icon}</span></div>
+  <strong${negative ? ' class="negative"' : ''}>${value}</strong></article>`;
 const emptyState = (title, message, action = '') => `<div class="empty"><span class="empty-icon" aria-hidden="true">▣</span>
   <strong>${title}</strong><p>${message}</p>${action}</div>`;
 const buyButton = '<button class="button primary" type="button" data-start="purchase">＋ Registrar compra</button>';
@@ -80,12 +82,12 @@ function renderHistory() {
     displayDate(record.date),
     '<strong>' + escape(record.brand) + '</strong>' + (record.supplier ? detail(record.supplier) : ''),
     record.items.map(item => detail(flavorOf(item) + ' × ' + item.quantity)).join(''),
-    money(record.unitCost),
+    '<strong>' + money(purchaseTotal(record) / record.quantity) + '</strong>' + detail('Base: ' + money(record.unitCost)),
     money(record.shipping) + record.costs.map(cost => detail(cost.name + ' · ' + money(cost.amount))).join(''),
     '<strong>' + money(purchaseTotal(record)) + '</strong>',
   ]);
   $('#purchase-table').innerHTML = purchaseRows.length
-    ? table(['Fecha', 'Marca', 'Unidades por sabor', '#Costo unitario', '#Envío y otros', '#Costo total'], purchaseRows)
+    ? table(['Fecha', 'Marca', 'Unidades por sabor', '#Costo unitario final', '#Envío y otros', '#Costo total'], purchaseRows)
     : emptyState('Todavía no hay compras', 'Las entradas de stock aparecen acá.', mode === 'waiting' ? githubButton : buyButton);
   const saleRows = inDateOrder(ledger.sales).map(record => [
     displayDate(record.date),
@@ -98,9 +100,42 @@ function renderHistory() {
       '<button class="button primary" type="button" data-start="sale">＋ Registrar venta</button>');
 }
 
+function reportRange() {
+  const period = $('#report-period').value;
+  const current = today();
+  const month = $('#report-month').value || current.slice(0, 7);
+  const yearControl = $('#report-year');
+  const selectedYear = yearControl.value || current.slice(0, 4);
+  const years = [...new Set([current.slice(0, 4), ...ledger.sales.map(sale => sale.date.slice(0, 4))])].sort().reverse();
+  yearControl.replaceChildren(...years.map(year => new Option(year, year)));
+  yearControl.value = years.includes(selectedYear) ? selectedYear : years[0];
+  $('#report-month-field').hidden = period !== 'month';
+  $('#report-year-field').hidden = period !== 'year';
+
+  const format = value => monthFormat.format(new Date(value + '-01T00:00:00Z'));
+  if (period === 'year') {
+    const year = yearControl.value;
+    return { start: year + '-01', end: year + '-12', label: year };
+  }
+  if (period === 'last-three') {
+    const end = current.slice(0, 7);
+    const first = new Date(end + '-01T00:00:00Z');
+    first.setUTCMonth(first.getUTCMonth() - 2);
+    const start = first.toISOString().slice(0, 7);
+    return { start, end, label: format(start) + ' a ' + format(end) };
+  }
+  return { start: month, end: month, label: format(month) };
+}
+
 function renderReport() {
-  const month = $('#report-month').value;
-  const sales = ledger.sales.filter(sale => sale.date.slice(0, 7) === month);
+  const { start, end, label } = reportRange();
+  $('#report-range').textContent = label;
+  const sales = ledger.sales.filter(sale => sale.date.slice(0, 7) >= start && sale.date.slice(0, 7) <= end);
+  const costs = costOfSales(ledger);
+  const knownCosts = sales.every(sale => costs.get(sale.id) != null);
+  const soldCost = sum(sales, sale => costs.get(sale.id) ?? 0);
+  const revenue = sum(sales, saleTotal);
+  const profit = revenue - soldCost;
   const totals = new Map();
   for (const sale of sales) {
     const key = nameKey(sale.payment);
@@ -110,14 +145,17 @@ function renderReport() {
     totals.set(key, item);
   }
   $('#report-metrics').innerHTML = [
-    metric('Ingresos del mes', money(sum(sales, saleTotal)), '$'),
-    metric('Ventas', integer(sales.length), '↗'),
-    metric('Unidades vendidas', integer(sum(sales, units)), '▣'),
+    metric('Ingresos', money(revenue), '↗'),
+    metric('Costo de lo vendido', knownCosts ? money(soldCost) : '—', '▣'),
+    metric('Ganancia bruta', knownCosts ? money(profit) : '—', '$', knownCosts && profit < 0),
   ].join('');
+  const totalUnits = sum(sales, units);
+  $('#report-volume').textContent = integer(sales.length) + (sales.length === 1 ? ' venta' : ' ventas') + ' · '
+    + integer(totalUnits) + (totalUnits === 1 ? ' unidad' : ' unidades');
   $('#report-table').innerHTML = sales.length ? table(['Método de pago', '#Ventas', '#Ingresos'],
     [...totals.values()].sort((a, b) => b.total - a.total).map(item =>
       [escape(item.payment), integer(item.count), money(item.total)]))
-    : emptyState('Sin ventas en este mes', 'Elegí otro mes para consultar sus ingresos.', mode === 'waiting' ? githubButton : '');
+    : emptyState('Sin ventas en este período', 'Elegí otro período para consultar sus ingresos.', mode === 'waiting' ? githubButton : '');
 }
 
 function renderConnection() {
@@ -167,7 +205,11 @@ const purchaseForm = () => `<div class="stack"><div class="form-grid">
   ${input('Costo unitario ($)', 'unitCost', amount + ' required')}${input('Envío ($)', 'shipping', amount + ' placeholder="0"')}
   </div>${section('Sabores', 'Sabor', 'flavor', '<p class="field-note" id="unassigned" aria-live="polite"></p>')}
   ${section('Otros costos', 'Costo', 'cost')}
-  <div class="form-total"><span>Costo total</span><strong id="form-total"></strong></div></div>`;
+  <div class="form-total form-summary">
+    <div class="field-note"><span>Envío por unidad</span><strong id="shipping-per-unit"></strong></div>
+    <div><span>Costo final por unidad</span><strong id="unit-total"></strong></div>
+    <div><span>Costo total</span><strong id="form-total"></strong></div>
+  </div></div>`;
 const saleForm = () => `<div class="stack"><div class="form-grid">
   ${calendar()}${suggest('Cliente', 'customer', true)}
   ${suggest('Método de pago', 'payment', true)}${suggest('Vendedor (opcional)', 'seller')}
@@ -296,8 +338,11 @@ function updateTotals() {
     if (remaining > 0) note = integer(remaining) + ' sin asignar. Se guardarán como «Sin sabor».';
     if (remaining < 0) note = 'Los sabores superan la compra por ' + integer(-remaining) + ' unidades.';
     $('#unassigned').textContent = note;
-    const cost = total * cents(field('unitCost').value) + cents(field('shipping').value)
+    const shipping = cents(field('shipping').value);
+    const cost = total * cents(field('unitCost').value) + shipping
       + sum(values('cost'), row => cents(rowValue(row, 'costAmount')));
+    $('#shipping-per-unit').textContent = total ? money(shipping / total) : '—';
+    $('#unit-total').textContent = total ? money(cost / total) : '—';
     $('#form-total').textContent = money(cost);
   } else {
     $('#form-total').textContent = money(sum(values('sale'),
@@ -497,7 +542,9 @@ $('#new-purchase').addEventListener('click', () => startEditor('purchase'));
 $('#new-sale').addEventListener('click', () => startEditor('sale'));
 $('#stock-search').addEventListener('input', renderStock);
 $('#stock-filter').addEventListener('change', renderStock);
-$('#report-month').addEventListener('change', renderReport);
+for (const selector of ['#report-period', '#report-month', '#report-year']) {
+  $(selector).addEventListener('change', renderReport);
+}
 $('#report-month').value = today().slice(0, 7);
 window.addEventListener('hashchange', navigate);
 window.addEventListener('storage', event => {

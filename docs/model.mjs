@@ -10,6 +10,49 @@ export const purchaseTotal = purchase => purchase.quantity * purchase.unitCost +
   + sum(purchase.costs, item => item.amount);
 export const saleTotal = sale => sum(sale.items, item => item.quantity * item.unitPrice);
 
+export function costOfSales(ledger) {
+  const lots = new Map();
+  for (const purchase of ledger.purchases) {
+    const total = purchaseTotal(purchase);
+    const base = Math.floor(total / purchase.quantity);
+    // Allocate the leftover cents once across the units of this purchase.
+    let extra = total % purchase.quantity;
+    for (const item of purchase.items) {
+      const key = stockKey(purchase.brand, item.flavor);
+      const queue = lots.get(key) ?? { items: [], next: 0 };
+      const extraUnits = Math.min(extra, item.quantity);
+      queue.items.push({ base, remaining: item.quantity, extraUnits });
+      lots.set(key, queue);
+      extra -= extraUnits;
+    }
+  }
+
+  const costs = new Map();
+  // The ledger appends purchases and sales in registration order. Each sale
+  // consumes the oldest available purchase for its exact stock variant.
+  for (const sale of ledger.sales) {
+    let cost = 0;
+    let complete = true;
+    for (const item of sale.items) {
+      const queue = lots.get(stockKey(item.brand, item.flavor));
+      let remaining = item.quantity;
+      while (remaining > 0 && queue && queue.next < queue.items.length) {
+        const lot = queue.items[queue.next];
+        const used = Math.min(remaining, lot.remaining);
+        const extraUsed = Math.min(used, lot.extraUnits);
+        cost += used * lot.base + extraUsed;
+        remaining -= used;
+        lot.remaining -= used;
+        lot.extraUnits -= extraUsed;
+        if (lot.remaining === 0) queue.next++;
+      }
+      if (remaining > 0) complete = false;
+    }
+    costs.set(sale.id, complete ? cost : null);
+  }
+  return costs;
+}
+
 export function uniqueNames(values) {
   const labels = new Map();
   for (const value of values.filter(Boolean)) {

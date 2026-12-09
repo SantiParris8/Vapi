@@ -69,12 +69,21 @@
       </section>
       <section id="view-ingresos" aria-labelledby="title-ingresos" hidden>
         <div class="page-heading month-heading">
-          <div><h1 id="title-ingresos">Ingresos</h1><p>Revisá las ventas registradas en el mes.</p></div>
-          <label class="month-label">Mes<input type="month" id="report-month"></label>
+          <div><h1 id="title-ingresos">Ingresos</h1><p>Consultá tus ventas y la ganancia bruta del período.</p></div>
+          <div class="filters report-filters">
+            <label>Período<select id="report-period">
+              <option value="month">Mensual</option>
+              <option value="last-three">Últimos 3 meses</option>
+              <option value="year">Anual</option>
+            </select></label>
+            <label id="report-month-field" class="month-label">Mes<input type="month" id="report-month"></label>
+            <label id="report-year-field" hidden>Año<select id="report-year"></select></label>
+          </div>
         </div>
+        <p id="report-range" class="report-range"></p>
         <div id="report-metrics" class="metrics"></div>
         <div class="panel">
-          <div class="panel-header"><h2>Por método de pago</h2></div>
+          <div class="panel-header"><h2>Por método de pago</h2><p id="report-volume" class="field-note"></p></div>
           <div id="report-table"></div>
         </div>
       </section>
