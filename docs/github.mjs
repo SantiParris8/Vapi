@@ -10,7 +10,7 @@ export async function connectGitHub(repo, token) {
   }
 
   const root = 'https://api.github.com/repos/' + parts.map(encodeURIComponent).join('/');
-  async function request(path = '', options = {}) {
+  async function request(path = '', { allowMissing = false, ...options } = {}) {
     const response = await fetch(root + path, {
       ...options,
       cache: 'no-store',
@@ -24,6 +24,7 @@ export async function connectGitHub(repo, token) {
     });
     if (response.status === 401) throw new Error('El token de GitHub es inválido o venció.');
     if (response.status === 403) throw new Error('GitHub rechazó el acceso. Revisá los permisos del token.');
+    if (response.status === 404 && allowMissing) return null;
     if (response.status === 404) throw new Error('GitHub no encontró el repositorio, el archivo o el agente. Revisá el nombre y los permisos.');
     if (!response.ok) throw new Error('GitHub devolvió un error (' + response.status + ').');
     return response.status === 204 ? null : response.json();
@@ -62,8 +63,8 @@ export async function connectGitHub(repo, token) {
         runId = result.workflow_runs.find(run => run.display_title === 'Vapi ' + id)?.id;
       }
       if (runId) {
-        const run = await request('/actions/runs/' + runId);
-        if (run.status === 'completed' && run.conclusion !== 'success') {
+        const run = await request('/actions/runs/' + runId, { allowMissing: true });
+        if (run?.status === 'completed' && run.conclusion !== 'success') {
           const latest = await read();
           return { ledger: latest, result: hasOperation(latest, id) ? 'saved' : 'failed' };
         }
