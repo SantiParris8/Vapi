@@ -4,11 +4,14 @@ export const nameKey = value => value.trim().normalize('NFD')
   .replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('es');
 
 export const stockKey = (brand, flavor) => JSON.stringify([nameKey(brand), nameKey(flavor)]);
+export const usdRate = 42;
+export const usernameOf = value => String(value ?? '').trim().toLowerCase();
 
 const sum = (items, get) => items.reduce((total, item) => total + get(item), 0);
 export const purchaseTotal = purchase => purchase.quantity * purchase.unitCost + purchase.shipping
   + sum(purchase.costs, item => item.amount);
 export const saleTotal = sale => sum(sale.items, item => item.quantity * item.unitPrice);
+export const orderTotal = order => sum(order.items, item => item.quantity * item.unitUsd);
 
 export function costOfSales(ledger) {
   const lots = new Map();
@@ -118,8 +121,21 @@ export function stockOf(ledger) {
     a.brand.localeCompare(b.brand, 'es') || a.flavor.localeCompare(b.flavor, 'es'));
 }
 
+export function pricedStock(ledger) {
+  const estimates = new Map();
+  for (const purchase of ledger.purchases) {
+    const estimate = Math.round(2 * purchaseTotal(purchase) / purchase.quantity / usdRate);
+    for (const { flavor } of purchase.items) estimates.set(stockKey(purchase.brand, flavor), estimate);
+  }
+  return stockOf(ledger).map(item => {
+    const configured = ledger.salePrices?.[item.key];
+    return { ...item, unitUsd: configured ?? estimates.get(item.key) ?? 0, estimated: configured == null };
+  });
+}
+
 export const hasOperation = (ledger, id) =>
   ledger.appliedOperations?.includes(id)
+  || ledger.orders?.some(record => record.id === id)
   || ledger.purchases.some(record => record.id === id) || ledger.sales.some(record => record.id === id);
 
 export function readLedger(value) {
@@ -151,6 +167,7 @@ function dateOf(value) {
 
 const quantityOf = value => integer(value, 'Cantidad', 1, 100000);
 const centsOf = value => integer(value, 'Importe', 0, 100000000);
+const usdPriceOf = value => integer(value, 'Precio de venta', 1, Math.floor(100000000 / usdRate));
 const listOf = (value, min) => {
   if (!Array.isArray(value) || value.length < min || value.length > 50) {
     throw new Error('Ingresá entre ' + min + ' y 50 filas.');
@@ -209,7 +226,7 @@ export function applyOperation(ledger, operation) {
   if (hasOperation(ledger, id)) return ledger;
   switch (kind) {
     case 'purchase':
-      return { ...ledger, purchases: [...ledger.purchases, { id, date: dateOf(record.date), ...purchaseOf(record) }] };
+      return addPurchase(ledger, id, record);
     case 'sale':
       return { ...ledger, sales: [...ledger.sales, { id, date: dateOf(record.date), ...saleOf(ledger, record) }] };
     case 'purchase-update':
@@ -220,9 +237,95 @@ export function applyOperation(ledger, operation) {
     case 'suggestion-hide':
     case 'suggestion-show':
       return changeSuggestion(ledger, operation);
+    case 'stock-price':
+      return changePrice(ledger, operation);
+    case 'buyer-save':
+      return saveBuyer(ledger, operation);
+    case 'order-submit':
+      return submitOrder(ledger, operation);
+    case 'order-accept':
+    case 'order-reject':
+      return decideOrder(ledger, operation);
     default:
       throw new Error('Tipo de registro inválido.');
   }
+}
+
+function remember(ledger, id, updates) {
+  return { ...ledger, ...updates, appliedOperations: [...(ledger.appliedOperations ?? []), id] };
+}
+
+function addPurchase(ledger, id, record) {
+  const purchase = { id, date: dateOf(record.date), ...purchaseOf(record) };
+  const next = { ...ledger, purchases: [...ledger.purchases, purchase] };
+  if (record.unitUsd != null) {
+    const price = usdPriceOf(record.unitUsd);
+    const salePrices = Object.fromEntries(purchase.items.map(item => [stockKey(purchase.brand, item.flavor), price]));
+    next.salePrices = { ...ledger.salePrices, ...salePrices };
+  }
+  return next;
+}
+
+function changePrice(ledger, { id, record }) {
+  const key = stockKey(label(record.brand, 'Marca'), label(record.flavor, 'Sabor', false));
+  if (!stockOf(ledger).some(item => item.key === key)) throw new Error('No encontré ese producto en el stock.');
+  const price = usdPriceOf(record.unitUsd);
+  return remember(ledger, id, { salePrices: { ...ledger.salePrices, [key]: price } });
+}
+
+function saveBuyer(ledger, { id, record }) {
+  const username = usernameOf(record.username);
+  if (!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(username)) throw new Error('Ingresá un usuario válido de 3 a 40 caracteres.');
+  if (!/^[a-f0-9]{32}$/.test(record.salt) || !/^[a-f0-9]{64}$/.test(record.passwordHash)) {
+    throw new Error('La contraseña del comprador es inválida.');
+  }
+  const buyers = ledger.buyers ?? [];
+  const exists = buyers.some(buyer => buyer.username === username);
+  if (exists !== Boolean(record.update)) {
+    throw new Error(exists ? 'Ese usuario ya existe.' : 'No encontré ese usuario.');
+  }
+  const buyer = {
+    username, name: label(record.name, 'Nombre', false) || username,
+    salt: record.salt, passwordHash: record.passwordHash,
+  };
+  return remember(ledger, id, { buyers: exists ? buyers.map(item => item.username === username ? buyer : item) : [...buyers, buyer] });
+}
+
+function submitOrder(ledger, { id, record }) {
+  const buyer = ledger.buyers?.find(item => item.username === record.buyer);
+  if (!buyer) throw new Error('No encontré ese comprador.');
+  const available = new Map(pricedStock(ledger).map(item => [item.key, item]));
+  const items = listOf(record.items, 1).map(item => {
+    const brand = label(item.brand, 'Marca');
+    const flavor = label(item.flavor, 'Sabor', false);
+    const quantity = quantityOf(item.quantity);
+    const product = available.get(stockKey(brand, flavor));
+    if (!product || product.quantity < quantity) {
+      throw new Error('Stock insuficiente para ' + brand + ' · ' + (flavor || 'Sin sabor') + '.');
+    }
+    if (!product.unitUsd || product.unitUsd !== item.unitUsd) {
+      throw new Error('Cambió el precio de ' + product.brand + ' · ' + (product.flavor || 'Sin sabor') + '. Actualizá el catálogo.');
+    }
+    product.quantity -= quantity;
+    return { brand: product.brand, flavor: product.flavor, quantity, unitUsd: product.unitUsd };
+  });
+  const order = { id, buyer: buyer.username, customer: buyer.name, date: dateOf(record.date), status: 'pending', items };
+  return { ...ledger, orders: [...(ledger.orders ?? []), order] };
+}
+
+function decideOrder(ledger, { id, kind, record }) {
+  const order = ledger.orders?.find(item => item.id === record.orderId);
+  if (!order || order.status !== 'pending') throw new Error('El pedido ya no está pendiente.');
+  const accepted = kind === 'order-accept';
+  const orders = ledger.orders.map(item => item.id === order.id
+    ? { ...item, status: accepted ? 'accepted' : 'rejected', ...(accepted && { saleId: id }) }
+    : item);
+  if (!accepted) return remember(ledger, id, { orders });
+  const sale = saleOf(ledger, {
+    customer: order.customer, seller: '',
+    payment: record.payment, items: order.items.map(item => ({ ...item, unitPrice: item.unitUsd * usdRate })),
+  });
+  return { ...ledger, orders, sales: [...ledger.sales, { id, date: dateOf(record.date), orderId: order.id, ...sale }] };
 }
 
 function changeRecord(ledger, { id, kind, record, targetId, expectedRevision }) {
@@ -239,6 +342,7 @@ function changeRecord(ledger, { id, kind, record, targetId, expectedRevision }) 
   if (!deleting) {
     const replacement = {
       id: targetId, revision: expectedRevision + 1, date: dateOf(record.date),
+      ...(current.orderId && { orderId: current.orderId }),
       ...(purchase ? purchaseOf(record) : saleOf(remainingLedger, record)),
     };
     updated = { ...ledger, [collection]: ledger[collection].map(item => item.id === targetId ? replacement : item) };
@@ -249,6 +353,13 @@ function changeRecord(ledger, { id, kind, record, targetId, expectedRevision }) 
       throw new Error('La compra dejaría sin stock a ventas registradas de ' + missing.brand
         + ' · ' + (missing.flavor || 'Sin sabor') + '.');
     }
+  }
+  if (deleting && current.orderId) {
+    updated.orders = (ledger.orders ?? []).map(order => {
+      if (order.saleId !== targetId) return order;
+      const { saleId, ...pending } = order;
+      return { ...pending, status: 'pending' };
+    });
   }
   const receipts = deleting ? [id, targetId] : [id];
   return { ...updated, appliedOperations: [...(ledger.appliedOperations ?? []), ...receipts] };

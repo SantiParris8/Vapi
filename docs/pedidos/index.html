@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es-UY">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#102c29">
+  <title>Vapi · Pedidos B2B</title>
+  <link rel="stylesheet" href="../styles.css?v=b2b1">
+  <link rel="stylesheet" href="./buyer.css">
+  <script type="module" src="./buyer.mjs"></script>
+</head>
+<body>
+  <header class="buyer-header"><div class="buyer-shell">
+    <a class="wordmark" href="./"><span class="logo" aria-hidden="true">V</span>Vapi<span class="brand-dot">.</span></a>
+    <button type="button" class="button secondary" id="logout" hidden>Salir</button>
+  </div></header>
+  <main class="buyer-shell">
+    <section id="login" class="login-panel panel" aria-labelledby="login-title">
+      <div class="page-heading"><h1 id="login-title">Pedidos B2B</h1><p>Ingresá con tu cuenta de comprador.</p></div>
+      <form class="stack" id="buyer-login">
+        <label>Usuario<input name="username" required maxlength="40" autocapitalize="none" autocomplete="username" placeholder="comprador123"></label>
+        <label>Contraseña<input name="password" type="password" required maxlength="96" autocomplete="current-password"></label>
+        <p id="login-status" class="message" role="alert"></p>
+        <button class="button primary" type="submit">Entrar</button>
+      </form>
+    </section>
+    <section id="catalog" aria-labelledby="catalog-title" hidden>
+      <div class="page-heading catalog-heading">
+        <div><h1 id="catalog-title">Armá tu pedido</h1><p id="buyer-name"></p></div>
+        <input id="catalog-search" type="search" aria-label="Buscar marca o sabor" placeholder="Buscar marca o sabor">
+      </div>
+      <div id="buyer-status" class="buyer-status" role="status" hidden></div>
+      <div class="buyer-layout">
+        <section class="panel catalog-panel" aria-label="Stock disponible">
+          <ul class="catalog-list" id="items"></ul>
+        </section>
+        <aside id="summary" class="panel order-summary">
+          <div><h2>Tu pedido</h2><p id="count" class="field-note"></p></div>
+          <div class="summary-price"><strong id="total"></strong><span id="total-pesos" class="field-note"></span></div>
+          <button id="checkout" class="button primary" type="button" disabled>Terminar compra</button>
+        </aside>
+      </div>
+      <section id="pending-section" class="panel pending-section" aria-labelledby="pending-title" hidden>
+        <header class="panel-header"><h2 id="pending-title">Tus pedidos pendientes</h2></header>
+        <ul id="pending-orders" class="catalog-list"></ul>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

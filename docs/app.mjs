@@ -1,12 +1,13 @@
 import {
   applyOperation, costOfSales, empty, hasOperation, nameKey, purchaseTotal, readLedger, saleTotal, stockOf, uniqueNames,
-  stockKey, suggestionLabels, suggestionOptions,
-} from './model.mjs';
+  orderTotal, pricedStock, stockKey, suggestionLabels, suggestionOptions, usdRate, usernameOf,
+} from './model.mjs?v=b2b1';
 import { connectGitHub } from './github.mjs';
-import { connectRelay } from './relay.mjs';
+import { connectRelay } from './relay.mjs?v=b2b1';
+import { buyerHash, randomSalt } from './buyer-credentials.mjs';
 
 const $ = selector => document.querySelector(selector);
-const views = { stock: 'Stock', compras: 'Compras', ventas: 'Ventas', ingresos: 'Ingresos' };
+const views = { stock: 'Stock', compras: 'Compras', ventas: 'Ventas', pedidos: 'Pedidos', ingresos: 'Ingresos' };
 const get = key => localStorage.getItem('vapi:' + key);
 const set = (key, value) => localStorage.setItem('vapi:' + key, value);
 const remove = key => localStorage.removeItem('vapi:' + key);
@@ -26,13 +27,16 @@ let syncing = false;
 let kind;
 let editing;
 let deletion;
+let orderEditing;
 let toastTimer;
 
 const escape = value => String(value).replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const currency = new Intl.NumberFormat('es-UY', { style: 'currency', currency: 'UYU' });
+const dollars = new Intl.NumberFormat('es-UY', { style: 'currency', currency: 'USD', currencyDisplay: 'code' });
 const monthFormat = new Intl.DateTimeFormat('es-UY', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const money = cents => currency.format(cents / 100);
+const usd = cents => dollars.format(cents / 100);
 const integer = number => number.toLocaleString('es-UY');
 const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Montevideo' }).format(new Date());
 const displayDate = value => value.split('-').reverse().join('/');
@@ -61,7 +65,7 @@ const recordActions = (type, id) => `<div class="record-actions">
 const recordFor = (type, id) => (type === 'purchase' ? ledger.purchases : ledger.sales).find(item => item.id === id);
 
 function renderStock() {
-  const stock = stockOf(ledger);
+  const stock = pricedStock(ledger);
   const hasUnits = stock.filter(item => item.quantity > 0);
   $('#stock-metrics').innerHTML = [
     metric('Unidades disponibles', integer(sum(stock, item => item.quantity)), '▣'),
@@ -78,11 +82,39 @@ function renderStock() {
     : emptyState('Conectá tus registros', 'Ingresá tu token para consultar el stock compartido.', githubButton);
   else if (!stock.length) content = emptyState('Todavía no hay stock', 'Registrá una compra para empezar a cargar unidades.', buyButton);
   else if (!results.length) content = emptyState('Sin resultados', 'Probá con otra marca, sabor o filtro.');
-  else content = table(['Marca', 'Sabor', '#Unidades', 'Estado'], results.map(item => [
+  else content = table(['Marca', 'Sabor', '#Unidades', 'Estado', 'Precio de venta'], results.map(item => [
     '<strong>' + escape(item.brand) + '</strong>', escape(flavorOf(item)), integer(item.quantity),
     item.quantity ? '<span class="tag">Disponible</span>' : '<span class="tag out">Agotado</span>',
+    (item.unitUsd ? '<strong>' + usd(item.unitUsd) + '</strong>' + detail('≈ ' + money(item.unitUsd * usdRate))
+      + (item.estimated ? detail('Estimado · costo × 2') : '') : detail('Sin precio'))
+      + '<div class="stock-price"><button class="button secondary" type="button" data-price="'
+      + escape(item.key) + '">Editar precio</button></div>',
   ]));
   $('#stock-table').innerHTML = content;
+}
+
+function renderOrders() {
+  const filter = $('#order-filter').value;
+  const orders = inDateOrder(ledger.orders ?? []).filter(order => filter === 'all' || order.status === filter);
+  const status = { pending: 'Pendiente', accepted: 'Aceptado', rejected: 'Rechazado' };
+  $('#order-list').innerHTML = orders.length ? '<div class="order-list">' + orders.map(order => `<article class="order-card">
+    <div class="order-heading"><div><strong>${escape(order.customer)}</strong>
+      ${detail(displayDate(order.date) + ' · #' + order.id.slice(0, 8))}</div>
+      <span class="tag ${order.status === 'rejected' ? 'out' : ''}">${status[order.status]}</span></div>
+    <ul>${order.items.map(item => '<li>' + escape(item.brand + ' · ' + flavorOf(item)) + ' × ' + integer(item.quantity)
+      + ' · ' + usd(item.unitUsd) + ' c/u</li>').join('')}</ul>
+    <div class="order-heading"><div><strong>${usd(orderTotal(order))}</strong>
+      ${detail('≈ ' + money(orderTotal(order) * usdRate))}</div>
+    ${order.status === 'pending' ? `<div class="actions">
+      <button class="button primary" type="button" data-order-action="accept" data-id="${escape(order.id)}">Aceptar</button>
+      <button class="button danger-outline" type="button" data-order-action="reject" data-id="${escape(order.id)}">Rechazar</button>
+    </div>` : ''}</div></article>`).join('') + '</div>'
+    : emptyState('Sin pedidos en esta vista', 'Los pedidos de tus compradores aparecerán acá.', mode === 'waiting' ? githubButton : '');
+  const buyers = ledger.buyers ?? [];
+  $('#buyer-list').innerHTML = buyers.length ? '<div class="order-list">' + buyers.map(buyer => `<div class="order-card order-heading">
+    <div><strong>${escape(buyer.name)}</strong>${detail(buyer.username)}</div>
+    <button class="button secondary" type="button" data-buyer="${escape(buyer.username)}">Editar acceso</button>
+    </div>`).join('') + '</div>' : emptyState('Sin compradores', 'Creá un usuario y una contraseña para compartir el portal.');
 }
 
 function renderHistory() {
@@ -186,6 +218,7 @@ function renderConnection() {
 function render() {
   renderStock();
   renderHistory();
+  renderOrders();
   renderReport();
   renderConnection();
   if ($('#suggestion-manager').open) renderSuggestions();
@@ -212,6 +245,7 @@ function suggest(label, name, required = false) {
 }
 const quantity = 'type="number" min="1" max="100000" step="1" required';
 const amount = 'type="number" min="0" max="1000000" step="0.01" inputmode="decimal"';
+const usdInput = 'type="number" min="0.01" max="23809.52" step="0.01" inputmode="decimal"';
 const calendar = () => input('Fecha', 'date', 'type="date" required value="' + today() + '"');
 const section = (title, add, type, note = '') => `<div class="form-section">
   <div class="section-row"><h2>${title}</h2><button class="button secondary" type="button" data-add="${type}">＋ ${add}</button></div>
@@ -220,6 +254,7 @@ const purchaseForm = () => `<div class="stack"><div class="form-grid">
   ${calendar()}${input('Cantidad total', 'quantity', quantity)}
   ${suggest('Marca', 'brand', true)}${suggest('Proveedor (opcional)', 'supplier')}
   ${input('Costo unitario ($)', 'unitCost', amount + ' required')}${input('Envío ($)', 'shipping', amount + ' placeholder="0"')}
+  ${editing ? '' : input('Precio de venta (USD, opcional)', 'unitUsd', usdInput)}
   </div>${section('Sabores', 'Sabor', 'flavor', '<p class="field-note" id="unassigned" aria-live="polite"></p>')}
   ${section('Otros costos', 'Costo', 'cost')}
   <div class="form-total form-summary">
@@ -367,6 +402,13 @@ function addRow(type, focus = true, existing) {
       row.querySelector('[name="' + name + '"]').value = value;
     }
   }
+  if (type === 'sale') {
+    const product = row.querySelector('[name="product"]');
+    product.addEventListener('change', () => {
+      const item = pricedStock(ledger).find(entry => entry.key === product.value);
+      row.querySelector('[name="unitPrice"]').value = item?.unitUsd ? item.unitUsd * usdRate / 100 : '';
+    });
+  }
   group.append(row);
   row.querySelector('.remove').addEventListener('click', () => {
     row.remove();
@@ -405,6 +447,7 @@ function operationOf() {
   const record = kind === 'purchase' ? {
     date, brand: field('brand').value, supplier: field('supplier').value, quantity: Number(field('quantity').value),
     unitCost: cents(field('unitCost').value), shipping: cents(field('shipping').value),
+    ...(field('unitUsd')?.value && { unitUsd: cents(field('unitUsd').value) }),
     items: values('flavor').map(row => ({ flavor: rowValue(row, 'flavor'), quantity: Number(rowValue(row, 'flavorQty')) })),
     costs: values('cost').map(row => ({ name: rowValue(row, 'cost'), amount: cents(rowValue(row, 'costAmount')) })),
   } : {
@@ -489,7 +532,8 @@ function promptDelete(type, record) {
   $('#delete-description').textContent = (purchase ? record.brand : record.customer) + ' · ' + displayDate(record.date);
   $('#delete-effect').textContent = purchase
     ? 'Se descontarán las unidades de esta compra y se actualizarán los costos.'
-    : 'Las unidades volverán al stock y se actualizarán los ingresos.';
+    : 'Las unidades volverán al stock y se actualizarán los ingresos.'
+      + (record.orderId ? ' El pedido volverá a pendientes.' : '');
   $('#delete-error').textContent = '';
   $('#delete-record').showModal();
 }
@@ -538,8 +582,52 @@ function completionMessage(operationKind, destination) {
     'purchase-update': 'Compra modificada', 'sale-update': 'Venta modificada',
     'purchase-delete': 'Compra eliminada', 'sale-delete': 'Venta eliminada',
     'suggestion-hide': 'Sugerencia oculta', 'suggestion-show': 'Sugerencia visible',
+    'stock-price': 'Precio guardado', 'buyer-save': 'Acceso de comprador guardado',
+    'order-accept': 'Pedido aceptado', 'order-reject': 'Pedido rechazado',
   };
   return messages[operationKind] + ' ' + destination + '.';
+}
+
+function orderEditor(type, item) {
+  if (!canChange()) return;
+  orderEditing = { type, item };
+  const name = type === 'price' ? 'Editar precio de venta' : type === 'buyer' ? (item ? 'Editar acceso' : 'Agregar comprador')
+    : type === 'accept' ? 'Aceptar pedido' : 'Rechazar pedido';
+  $('#order-editor-title').textContent = name;
+  $('#order-editor-error').textContent = '';
+  const form = $('#order-editor-form');
+  const content = $('#order-editor-body');
+  const button = $('#order-editor-submit');
+  button.textContent = type === 'accept' ? 'Aceptar pedido' : type === 'reject' ? 'Rechazar pedido' : 'Guardar';
+  button.classList.toggle('danger', type === 'reject');
+  button.classList.toggle('primary', type !== 'reject');
+
+  if (type === 'price') {
+    content.innerHTML = `<strong>${escape(item.brand + ' · ' + flavorOf(item))}</strong>
+      ${input('Precio de venta (USD)', 'unitUsd', usdInput + ' required')}
+      <p class="field-note" id="price-preview"></p>`;
+    form.elements.unitUsd.value = item.unitUsd ? item.unitUsd / 100 : '';
+    const preview = () => { $('#price-preview').textContent = '≈ ' + money(cents(form.elements.unitUsd.value) * usdRate) + ' a $42 por USD'; };
+    form.elements.unitUsd.addEventListener('input', preview);
+    preview();
+  } else if (type === 'buyer') {
+    content.innerHTML = `<p>Compartí el usuario y la contraseña con tu comprador.</p>
+      ${input('Usuario', 'username', 'required minlength="3" maxlength="40" autocapitalize="none" autocomplete="off" placeholder="comprador123"')}
+      ${input('Nombre o empresa (opcional)', 'name', 'maxlength="100"')}
+      ${input(item ? 'Nueva contraseña' : 'Contraseña', 'password', 'type="password" required minlength="3" maxlength="96" autocomplete="new-password"')}`;
+    if (item) {
+      form.elements.username.value = item.username;
+      form.elements.username.readOnly = true;
+      form.elements.name.value = item.name;
+    }
+  } else {
+    content.innerHTML = `<strong>${escape(item.customer)} · ${usd(orderTotal(item))}</strong>
+      <p>${type === 'accept' ? 'Se registrará una venta y se descontarán las unidades.' : 'El pedido quedará rechazado y el stock seguirá disponible.'}</p>
+      ${type === 'accept' ? input('Método de pago', 'payment', 'required maxlength="100" list="order-payments" value="Por definir"')
+      + '<datalist id="order-payments">' + suggestionOptions(ledger, 'payment')
+        .map(option => '<option value="' + escape(option.value) + '"></option>').join('') + '</datalist>' : ''}`;
+  }
+  $('#order-editor').showModal();
 }
 
 function submitChange(mutation) {
@@ -711,6 +799,46 @@ $('#suggestion-items').addEventListener('click', event => {
   }
 });
 
+$('#add-buyer').addEventListener('click', () => orderEditor('buyer'));
+$('#order-filter').addEventListener('change', renderOrders);
+$('#order-editor-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = $('#order-editor-submit');
+  if (button.disabled) return;
+  button.disabled = true;
+  $('#order-editor-error').textContent = '';
+  const current = orderEditing;
+  try {
+    const { type, item } = current;
+    let mutation;
+    if (type === 'buyer') {
+      const username = usernameOf(form.elements.username.value);
+      const name = form.elements.name.value;
+      const password = form.elements.password.value;
+      const salt = randomSalt();
+      const passwordHash = await buyerHash(password, salt);
+      mutation = operation('buyer-save', {
+        username, name, salt, passwordHash, update: Boolean(item),
+      });
+    } else if (type === 'price') {
+      mutation = operation('stock-price', { brand: item.brand, flavor: item.flavor, unitUsd: cents(form.elements.unitUsd.value) });
+    } else {
+      mutation = operation('order-' + type, {
+        orderId: item.id, date: today(), payment: form.elements.payment?.value,
+      });
+    }
+    if ($('#order-editor').open && orderEditing === current) {
+      submitChange(mutation);
+      $('#order-editor').close();
+    }
+  } catch (error) {
+    $('#order-editor-error').textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
 $('#editor-body').addEventListener('input', updateTotals);
 $('#editor-body').addEventListener('change', updateTotals);
 document.addEventListener('click', event => {
@@ -718,6 +846,18 @@ document.addEventListener('click', event => {
   if (!button) return;
   if (button.dataset.start) startEditor(button.dataset.start);
   if (button.dataset.add) addRow(button.dataset.add);
+  if (button.dataset.price) {
+    const item = pricedStock(ledger).find(entry => entry.key === button.dataset.price);
+    if (item) orderEditor('price', item);
+  }
+  if (button.dataset.buyer) {
+    const buyer = ledger.buyers?.find(item => item.username === button.dataset.buyer);
+    if (buyer) orderEditor('buyer', buyer);
+  }
+  if (button.dataset.orderAction) {
+    const order = ledger.orders?.find(item => item.id === button.dataset.id);
+    if (order) orderEditor(button.dataset.orderAction, order);
+  }
   if (button.dataset.edit || button.dataset.delete) {
     const type = button.dataset.edit || button.dataset.delete;
     const record = recordFor(type, button.dataset.id);

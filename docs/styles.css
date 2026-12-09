@@ -67,6 +67,7 @@ main { margin-left: 232px; }
 .primary { background: var(--green); color: #fff; }
 .primary:hover { background: var(--green-dark); }
 .secondary { background: #fff; border-color: #d3dfd7; color: #24443b; }
+.button-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .danger { background: #943528; color: #fff; }
 .danger:hover { background: #793025; }
 .danger-outline { background: #fff; border-color: #e6cbc4; color: #943528; }
@@ -166,6 +167,12 @@ label input, label select { font-weight: 400; }
 .suggestion-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
 .suggestion-items li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 11px; background: #f4f7f5; border-radius: 8px; }
 .suggestion-items li span { overflow-wrap: anywhere; }
+.order-list { display: grid; gap: 12px; padding: 16px; }
+.order-card { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; }
+.order-card ul { margin: 0; padding-left: 20px; line-height: 1.55; }
+.order-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: start; }
+.stock-price { margin-top: 8px; }
+.stock-price .button { min-height: 36px; padding: 4px 8px; font-size: .84rem; }
 #suggestion-status:empty { display: none; }
 .toast { position: fixed; z-index: 3; right: 20px; bottom: 20px; background: #164336; color: #fff; padding: 10px 15px; border-radius: 9px; box-shadow: 0 5px 20px #15382a35; max-width: calc(100% - 40px); }
 @media (max-width: 790px) {
@@ -183,8 +190,8 @@ label input, label select { font-weight: 400; }
 }
 @media (max-width: 500px) {
   .sidebar { padding: 14px 18px 12px; gap: 12px; }
-  nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
-  nav a { min-height: 44px; justify-content: center; padding: 8px 4px; }
+  nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+  nav a { min-height: 44px; justify-content: center; padding: 8px 2px; font-size: .8rem; }
   nav a span { display: none; }
   .connection, .button, .close, .remove { min-height: 44px; }
   .close, .remove { width: 44px; }
@@ -203,7 +210,7 @@ label input, label select { font-weight: 400; }
   .panel-header { padding: 16px; }
   .panel-heading { width: 100%; justify-content: space-between; }
   .record-actions { min-width: 0; }
-  .record-actions .button { min-height: 44px; }
+  .record-actions .button, .stock-price .button { min-height: 44px; }
   .filters { width: 100%; display: grid; gap: 12px; }
   .filters input, .filters select { width: 100%; font-size: 1rem; min-height: 44px; }
   .report-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }

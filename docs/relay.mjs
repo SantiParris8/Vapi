@@ -1,11 +1,11 @@
-import { hasOperation, readLedger } from './model.mjs';
+import { hasOperation, readLedger } from './model.mjs?v=b2b1';
 
-const url = 'https://vapi-guardado.santiiparrisopen.chatgpt.site';
+export const relayUrl = 'https://vapi-guardado.santiiparrisopen.chatgpt.site';
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export function connectRelay(pin) {
   async function request(path, operation) {
-    const response = await fetch(url + path, {
+    const response = await fetch(relayUrl + path, {
       method: operation ? 'POST' : 'GET',
       cache: 'no-store',
       headers: {

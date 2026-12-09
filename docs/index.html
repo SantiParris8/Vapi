@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <meta name="theme-color" content="#102c29">
   <title>Vapi · Gestión de stock</title>
-  <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./app.mjs"></script>
+  <link rel="stylesheet" href="./styles.css?v=b2b1">
+  <script type="module" src="./app.mjs?v=b2b1"></script>
 </head>
 <body>
   <aside class="sidebar">
@@ -16,6 +16,7 @@
       <a href="#stock" data-view="stock"><span aria-hidden="true">▣</span> Stock</a>
       <a href="#compras" data-view="compras"><span aria-hidden="true">↙</span> Compras</a>
       <a href="#ventas" data-view="ventas"><span aria-hidden="true">↗</span> Ventas</a>
+      <a href="#pedidos" data-view="pedidos"><span aria-hidden="true">☷</span> Pedidos</a>
       <a href="#ingresos" data-view="ingresos"><span aria-hidden="true">▥</span> Ingresos</a>
     </nav>
     <button class="connection" id="connection" type="button">
@@ -66,6 +67,25 @@
           <p>Historial de ventas y métodos de pago.</p>
         </div>
         <div class="panel"><div id="sale-table"></div></div>
+      </section>
+      <section id="view-pedidos" aria-labelledby="title-pedidos" hidden>
+        <div class="page-heading month-heading">
+          <div><h1 id="title-pedidos">Pedidos</h1><p>Revisá los pedidos B2B y gestioná el acceso de tus compradores.</p></div>
+          <a class="button secondary button-link" href="./pedidos/" target="_blank" rel="noopener">Portal de compradores</a>
+        </div>
+        <div class="stack">
+          <div class="panel">
+            <div class="panel-header"><h2>Pedidos B2B</h2><label>Estado<select id="order-filter">
+              <option value="pending">Pendientes</option><option value="accepted">Aceptados</option>
+              <option value="rejected">Rechazados</option><option value="all">Todos</option>
+            </select></label></div>
+            <div id="order-list"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-header"><h2>Compradores</h2><button type="button" class="button secondary" id="add-buyer">＋ Comprador</button></div>
+            <div id="buyer-list"></div>
+          </div>
+        </div>
       </section>
       <section id="view-ingresos" aria-labelledby="title-ingresos" hidden>
         <div class="page-heading month-heading">
@@ -121,6 +141,13 @@
       <ul id="suggestion-items" class="suggestion-items"></ul>
       <p id="suggestion-status" class="field-note" role="status"></p>
     </div>
+  </dialog>
+  <dialog id="order-editor" aria-labelledby="order-editor-title">
+    <header class="dialog-header"><h2 id="order-editor-title"></h2><button class="close" type="button" aria-label="Cerrar">×</button></header>
+    <form id="order-editor-form">
+      <div id="order-editor-body" class="dialog-body stack"></div>
+      <footer class="dialog-footer"><p id="order-editor-error" role="alert"></p><button id="order-editor-submit" type="submit" class="button primary">Guardar</button></footer>
+    </form>
   </dialog>
   <dialog id="settings" aria-labelledby="settings-title">
     <header class="dialog-header"><h2 id="settings-title">Conexión con GitHub</h2><button class="close" type="button" aria-label="Cerrar">×</button></header>
