@@ -1,6 +1,10 @@
 const pagesOrigin = 'https://santiparris8.github.io';
 const githubRoot = 'https://api.github.com/repos/SantiParris8/Vapi-datos';
 const text = new TextEncoder();
+const mutationKinds = new Set([
+  'purchase', 'sale', 'purchase-update', 'sale-update', 'purchase-delete', 'sale-delete',
+  'suggestion-hide', 'suggestion-show',
+]);
 
 async function validKey(candidate, expected) {
   if (!candidate || !/^\d{8}$/.test(candidate)) return false;
@@ -67,7 +71,7 @@ export default {
         } catch {
           return json({ message: 'El registro es inválido.' }, 400);
         }
-        if (!operation || !/^[a-f0-9-]{36}$/i.test(operation.id) || !['purchase', 'sale'].includes(operation.kind)
+        if (!operation || !/^[a-f0-9-]{36}$/i.test(operation.id) || !mutationKinds.has(operation.kind)
           || !operation.record || typeof operation.record !== 'object') {
           return json({ message: 'El registro es inválido.' }, 400);
         }

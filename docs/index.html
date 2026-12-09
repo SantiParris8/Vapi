@@ -40,7 +40,7 @@
         <div id="stock-metrics" class="metrics"></div>
         <div class="panel">
           <div class="panel-header">
-            <h2>Inventario</h2>
+            <div class="panel-heading"><h2>Inventario</h2><button id="manage-suggestions" type="button" class="button secondary">Sugerencias</button></div>
             <div class="filters">
               <input type="search" id="stock-search" placeholder="Buscar marca o sabor" aria-label="Buscar marca o sabor">
               <select id="stock-filter" aria-label="Filtrar stock">
@@ -95,6 +95,32 @@
       <div class="dialog-body" id="editor-body"></div>
       <footer class="dialog-footer"><p id="record-error" role="alert"></p><button type="submit" class="button primary" id="save-record">Guardar</button></footer>
     </form>
+  </dialog>
+  <dialog id="delete-record" aria-labelledby="delete-title">
+    <header class="dialog-header"><h2 id="delete-title"></h2><button class="close" type="button" aria-label="Cerrar">×</button></header>
+    <form id="delete-form">
+      <div class="dialog-body stack">
+        <strong id="delete-description"></strong>
+        <p id="delete-effect"></p>
+      </div>
+      <footer class="dialog-footer">
+        <p id="delete-error" role="alert"></p>
+        <button type="button" class="button secondary close cancel">Cancelar</button>
+        <button type="submit" class="button danger">Confirmar eliminación</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog id="suggestion-manager" aria-labelledby="suggestion-title">
+    <header class="dialog-header"><h2 id="suggestion-title">Sugerencias</h2><button class="close" type="button" aria-label="Cerrar">×</button></header>
+    <div class="dialog-body stack">
+      <p>Elegí qué opciones aparecen al escribir. Ocultarlas conserva las compras y ventas que las usan.</p>
+      <div class="form-grid">
+        <div class="suggest-field"><label for="suggestion-kind">Lista</label><select id="suggestion-kind"></select></div>
+        <div class="suggest-field" id="suggestion-brand-field" hidden><label for="suggestion-brand">Marca</label><select id="suggestion-brand"></select></div>
+      </div>
+      <ul id="suggestion-items" class="suggestion-items"></ul>
+      <p id="suggestion-status" class="field-note" role="status"></p>
+    </div>
   </dialog>
   <dialog id="settings" aria-labelledby="settings-title">
     <header class="dialog-header"><h2 id="settings-title">Conexión con GitHub</h2><button class="close" type="button" aria-label="Cerrar">×</button></header>

@@ -1,5 +1,6 @@
 import {
   applyOperation, costOfSales, empty, hasOperation, nameKey, purchaseTotal, readLedger, saleTotal, stockOf, uniqueNames,
+  stockKey, suggestionLabels, suggestionOptions,
 } from './model.mjs';
 import { connectGitHub } from './github.mjs';
 import { connectRelay } from './relay.mjs';
@@ -23,6 +24,8 @@ let ledger = mode === 'local' ? localLedger() : empty();
 let remote;
 let syncing = false;
 let kind;
+let editing;
+let deletion;
 let toastTimer;
 
 const escape = value => String(value).replace(/[&<>"']/g, char =>
@@ -51,6 +54,11 @@ const table = (headers, rows) => `<div class="table-wrap"><table><thead><tr>${he
   </tr></thead><tbody>${rows.map(row => '<tr>' + row.map((cell, index) =>
     '<td' + (headers[index].startsWith('#') ? ' class="numeric"' : '') + '>' + cell + '</td>').join('') + '</tr>').join('')}
   </tbody></table></div>`;
+const recordActions = (type, id) => `<div class="record-actions">
+  <button type="button" class="button secondary" data-edit="${type}" data-id="${escape(id)}">Editar</button>
+  <button type="button" class="button danger-outline" data-delete="${type}" data-id="${escape(id)}">Eliminar</button>
+  </div>`;
+const recordFor = (type, id) => (type === 'purchase' ? ledger.purchases : ledger.sales).find(item => item.id === id);
 
 function renderStock() {
   const stock = stockOf(ledger);
@@ -80,7 +88,8 @@ function renderStock() {
 function renderHistory() {
   const purchaseRows = inDateOrder(ledger.purchases).map(record => [
     displayDate(record.date),
-    '<strong>' + escape(record.brand) + '</strong>' + (record.supplier ? detail(record.supplier) : ''),
+    '<strong>' + escape(record.brand) + '</strong>' + (record.supplier ? detail(record.supplier) : '')
+      + recordActions('purchase', record.id),
     record.items.map(item => detail(flavorOf(item) + ' × ' + item.quantity)).join(''),
     '<strong>' + money(purchaseTotal(record) / record.quantity) + '</strong>' + detail('Base: ' + money(record.unitCost)),
     money(record.shipping) + record.costs.map(cost => detail(cost.name + ' · ' + money(cost.amount))).join(''),
@@ -91,7 +100,8 @@ function renderHistory() {
     : emptyState('Todavía no hay compras', 'Las entradas de stock aparecen acá.', mode === 'waiting' ? githubButton : buyButton);
   const saleRows = inDateOrder(ledger.sales).map(record => [
     displayDate(record.date),
-    '<strong>' + escape(record.customer) + '</strong>' + (record.seller ? detail('Vendedor: ' + record.seller) : ''),
+    '<strong>' + escape(record.customer) + '</strong>' + (record.seller ? detail('Vendedor: ' + record.seller) : '')
+      + recordActions('sale', record.id),
     record.items.map(item => detail(item.brand + ' · ' + flavorOf(item) + ' × ' + item.quantity + ' · ' + money(item.unitPrice) + ' c/u')).join(''),
     escape(record.payment), '<strong>' + money(saleTotal(record)) + '</strong>',
   ]);
@@ -178,6 +188,7 @@ function render() {
   renderHistory();
   renderReport();
   renderConnection();
+  if ($('#suggestion-manager').open) renderSuggestions();
 }
 
 function navigate() {
@@ -228,20 +239,8 @@ const values = group => [...document.querySelectorAll('[data-group="' + group + 
 const rowValue = (row, fieldName) => row.querySelector('[name="' + fieldName + '"]').value;
 
 function optionsFor(fieldName) {
-  switch (fieldName) {
-    case 'brand': return uniqueNames(ledger.purchases.map(item => item.brand));
-    case 'supplier': return uniqueNames(ledger.purchases.map(item => item.supplier));
-    case 'flavor': {
-      const brand = nameKey(field('brand').value);
-      return uniqueNames(ledger.purchases.filter(item => nameKey(item.brand) === brand)
-        .flatMap(item => item.items.map(line => line.flavor)));
-    }
-    case 'cost': return uniqueNames(ledger.purchases.flatMap(item => item.costs.map(cost => cost.name)));
-    case 'customer': return uniqueNames(ledger.sales.map(item => item.customer));
-    case 'seller': return uniqueNames(ledger.sales.map(item => item.seller));
-    case 'payment': return uniqueNames(['Efectivo', 'Transferencia', 'Tarjeta', ...ledger.sales.map(item => item.payment)]);
-    default: return [];
-  }
+  return suggestionOptions(ledger, fieldName, fieldName === 'flavor' ? field('brand').value : '')
+    .map(item => item.value);
 }
 
 function bindSuggestions(scope) {
@@ -333,7 +332,12 @@ function bindSuggestions(scope) {
   }
 }
 
-function addRow(type, focus = true) {
+function saleStock() {
+  const available = editing ? { ...ledger, sales: ledger.sales.filter(sale => sale.id !== editing.id) } : ledger;
+  return stockOf(available).filter(item => item.quantity > 0);
+}
+
+function addRow(type, focus = true, existing) {
   const group = $('[data-group="' + type + '"]');
   if (group.children.length >= 50) return;
   const row = document.createElement('div');
@@ -345,12 +349,24 @@ function addRow(type, focus = true) {
     flavor: () => suggest('Sabor', 'flavor', true) + input('Unidades', 'flavorQty', quantity + ' value="' + defaultQuantity + '"'),
     cost: () => suggest('Concepto', 'cost', true) + input('Importe ($)', 'costAmount', amount + ' required'),
     sale: () => '<label>Marca y sabor<select name="product" required><option value="">Elegir del stock</option>'
-      + stockOf(ledger).filter(item => item.quantity > 0).map(item =>
+      + saleStock().map(item =>
         `<option value="${escape(item.key)}">${escape(item.brand + ' · ' + flavorOf(item))} (${item.quantity})</option>`).join('')
       + '</select></label>' + input('Unidades', 'saleQty', quantity + ' value="1"')
       + input('Precio unit. ($)', 'unitPrice', amount + ' required'),
   };
   row.innerHTML = fields[type]() + removeButton;
+  if (existing) {
+    const fieldValues = {
+      flavor: () => ({ flavor: existing.flavor, flavorQty: existing.quantity }),
+      cost: () => ({ cost: existing.name, costAmount: existing.amount / 100 }),
+      sale: () => ({
+        product: stockKey(existing.brand, existing.flavor), saleQty: existing.quantity, unitPrice: existing.unitPrice / 100,
+      }),
+    };
+    for (const [name, value] of Object.entries(fieldValues[type]())) {
+      row.querySelector('[name="' + name + '"]').value = value;
+    }
+  }
   group.append(row);
   row.querySelector('.remove').addEventListener('click', () => {
     row.remove();
@@ -385,6 +401,7 @@ function updateTotals() {
 
 function operationOf() {
   const date = field('date').value;
+  const products = kind === 'sale' ? new Map(saleStock().map(item => [item.key, item])) : null;
   const record = kind === 'purchase' ? {
     date, brand: field('brand').value, supplier: field('supplier').value, quantity: Number(field('quantity').value),
     unitCost: cents(field('unitCost').value), shipping: cents(field('shipping').value),
@@ -393,43 +410,150 @@ function operationOf() {
   } : {
     date, customer: field('customer').value, seller: field('seller').value, payment: field('payment').value,
     items: values('sale').map(row => {
-      const product = stockOf(ledger).find(item => item.key === rowValue(row, 'product'));
+      const product = products.get(rowValue(row, 'product'));
       if (!product) throw new Error('Elegí un producto que esté en stock.');
       return { brand: product.brand, flavor: product.flavor, quantity: Number(rowValue(row, 'saleQty')),
         unitPrice: cents(rowValue(row, 'unitPrice')) };
     }),
   };
-  return { id: crypto.randomUUID(), kind, record };
+  return operation(editing ? kind + '-update' : kind, record, editing);
+}
+
+function operation(type, record, original) {
+  const mutation = { id: crypto.randomUUID(), kind: type, record };
+  if (original) {
+    mutation.targetId = original.id;
+    mutation.expectedRevision = original.revision ?? 0;
+  }
+  return mutation;
 }
 
 function toast(message) {
+  if ($('#suggestion-manager').open) {
+    $('#suggestion-status').textContent = message;
+    return;
+  }
   $('#toast').textContent = message;
   $('#toast').hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 6000);
 }
 
-function startEditor(type) {
+function canChange() {
   if (mode === 'waiting') {
     openConnection();
-    return;
+    return false;
   }
   if (syncing || (remote && pendingKey(remote.repo))) {
-    toast('Confirmá el registro pendiente antes de cargar otro.');
-    return;
+    toast('Confirmá el cambio pendiente antes de hacer otro.');
+    return false;
   }
-  if (type === 'sale' && !stockOf(ledger).some(item => item.quantity > 0)) {
+  return true;
+}
+
+function startEditor(type, record) {
+  if (!canChange()) return;
+  if (type === 'sale' && !record && !stockOf(ledger).some(item => item.quantity > 0)) {
     toast('Cargá una compra para tener unidades disponibles.');
     return;
   }
   kind = type;
-  $('#editor-title').textContent = type === 'purchase' ? 'Registrar compra' : 'Registrar venta';
+  editing = record;
+  $('#editor-title').textContent = (record ? 'Editar ' : 'Registrar ') + (type === 'purchase' ? 'compra' : 'venta');
   $('#record-error').textContent = '';
   $('#editor-body').innerHTML = type === 'purchase' ? purchaseForm() : saleForm();
   bindSuggestions($('#editor-body'));
-  if (type === 'sale') addRow('sale', false);
+  if (record) {
+    const initial = type === 'purchase'
+      ? { date: record.date, brand: record.brand, supplier: record.supplier ?? '', quantity: record.quantity,
+          unitCost: record.unitCost / 100, shipping: record.shipping / 100 }
+      : { date: record.date, customer: record.customer, seller: record.seller ?? '', payment: record.payment };
+    for (const [name, value] of Object.entries(initial)) field(name).value = value;
+    if (type === 'purchase') {
+      for (const item of record.items.filter(item => item.flavor)) addRow('flavor', false, item);
+      for (const cost of record.costs) addRow('cost', false, cost);
+    } else {
+      for (const item of record.items) addRow('sale', false, item);
+    }
+  } else if (type === 'sale') addRow('sale', false);
   updateTotals();
+  $('#save-record').textContent = record ? 'Guardar cambios' : 'Guardar';
   $('#editor').showModal();
+}
+
+function promptDelete(type, record) {
+  if (!canChange()) return;
+  deletion = operation(type + '-delete', {}, record);
+  const purchase = type === 'purchase';
+  $('#delete-title').textContent = purchase ? 'Eliminar compra' : 'Eliminar venta';
+  $('#delete-description').textContent = (purchase ? record.brand : record.customer) + ' · ' + displayDate(record.date);
+  $('#delete-effect').textContent = purchase
+    ? 'Se descontarán las unidades de esta compra y se actualizarán los costos.'
+    : 'Las unidades volverán al stock y se actualizarán los ingresos.';
+  $('#delete-error').textContent = '';
+  $('#delete-record').showModal();
+}
+
+function renderSuggestions() {
+  const type = $('#suggestion-kind').value;
+  const brandField = $('#suggestion-brand');
+  const previous = brandField.value;
+  $('#suggestion-brand-field').hidden = type !== 'flavor';
+  if (type === 'flavor') {
+    const brands = suggestBrands();
+    brandField.replaceChildren(...brands.map(brand => new Option(brand, brand)));
+    if (brands.includes(previous)) brandField.value = previous;
+  }
+  const brand = type === 'flavor' ? brandField.value : '';
+  const options = suggestionOptions(ledger, type, brand, true);
+  const busy = syncing || (remote && pendingKey(remote.repo));
+  $('#suggestion-items').innerHTML = options.length ? options.map(({ value, hidden }) =>
+    `<li><span>${escape(value)}${hidden ? detail('Oculta') : ''}</span>
+    <button type="button" class="button secondary" data-suggestion="${hidden ? 'show' : 'hide'}"
+      data-value="${escape(value)}" aria-label="${hidden ? 'Mostrar' : 'Ocultar'} ${escape(value)}"
+      ${busy ? 'disabled' : ''}>${hidden ? 'Mostrar' : 'Ocultar'}</button></li>`).join('')
+    : '<li class="field-note">Todavía no hay opciones en esta lista.</li>';
+}
+
+function suggestBrands() {
+  return uniqueNames([
+    ...suggestionOptions(ledger, 'brand', '', true).map(item => item.value),
+    ...(ledger.hiddenSuggestions ?? []).filter(item => item.field === 'flavor').map(item => item.brand),
+  ]);
+}
+
+function openSuggestions() {
+  if (mode === 'waiting') {
+    openConnection();
+    return;
+  }
+  $('#suggestion-status').textContent = '';
+  renderSuggestions();
+  $('#suggestion-manager').showModal();
+}
+
+function completionMessage(operationKind, destination) {
+  const messages = {
+    purchase: 'Compra guardada', sale: 'Venta guardada',
+    'purchase-update': 'Compra modificada', 'sale-update': 'Venta modificada',
+    'purchase-delete': 'Compra eliminada', 'sale-delete': 'Venta eliminada',
+    'suggestion-hide': 'Sugerencia oculta', 'suggestion-show': 'Sugerencia visible',
+  };
+  return messages[operationKind] + ' ' + destination + '.';
+}
+
+function submitChange(mutation) {
+  if (mode === 'local') ledger = localLedger();
+  const next = applyOperation(ledger, mutation);
+  if (mode === 'local') {
+    set('local', JSON.stringify(next));
+    ledger = next;
+    render();
+    toast(completionMessage(mutation.kind, 'en este navegador'));
+  } else {
+    set(pendingPrefix(remote.repo) + mutation.id, JSON.stringify({ operation: mutation, runId: null }));
+    void syncPending();
+  }
 }
 
 async function syncPending() {
@@ -440,10 +564,21 @@ async function syncPending() {
   if (!pending) return;
   syncing = true;
   renderConnection();
+  if ($('#suggestion-manager').open) {
+    renderSuggestions();
+    $('#suggestion-status').textContent = 'Guardando el cambio…';
+  }
   try {
     ledger = await remote.read();
     if (!hasOperation(ledger, pending.operation.id)) {
       if (!pending.runId) {
+        try {
+          applyOperation(ledger, pending.operation);
+        } catch (error) {
+          remove(key);
+          toast(error.message);
+          return;
+        }
         pending.runId = await remote.dispatch(pending.operation);
         set(key, JSON.stringify(pending));
       }
@@ -460,7 +595,7 @@ async function syncPending() {
       }
     }
     remove(key);
-    toast(pending.operation.kind === 'purchase' ? 'Compra guardada en GitHub.' : 'Venta guardada en GitHub.');
+    toast(completionMessage(pending.operation.kind, 'en GitHub'));
   } catch (error) {
     toast(error.message + ' El registro sigue pendiente.');
   } finally {
@@ -541,22 +676,38 @@ $('#record-form').addEventListener('submit', event => {
   event.preventDefault();
   $('#record-error').textContent = '';
   try {
-    const operation = operationOf();
-    if (mode === 'local') ledger = localLedger();
-    const next = applyOperation(ledger, operation);
-    if (mode === 'local') {
-      set('local', JSON.stringify(next));
-      ledger = next;
-      render();
-      toast(kind === 'purchase' ? 'Compra guardada en este navegador.' : 'Venta guardada en este navegador.');
-    } else {
-      set(pendingPrefix(remote.repo) + operation.id, JSON.stringify({ operation, runId: null }));
-      void syncPending();
-    }
+    submitChange(operationOf());
     $('#editor').close();
     location.hash = kind === 'purchase' ? 'compras' : 'ventas';
   } catch (error) {
     $('#record-error').textContent = error.message;
+  }
+});
+
+$('#delete-form').addEventListener('submit', event => {
+  event.preventDefault();
+  $('#delete-error').textContent = '';
+  try {
+    submitChange(deletion);
+    $('#delete-record').close();
+  } catch (error) {
+    $('#delete-error').textContent = error.message;
+  }
+});
+
+$('#suggestion-kind').replaceChildren(...Object.entries(suggestionLabels).map(([value, label]) => new Option(label, value)));
+$('#suggestion-kind').addEventListener('change', renderSuggestions);
+$('#suggestion-brand').addEventListener('change', renderSuggestions);
+$('#manage-suggestions').addEventListener('click', openSuggestions);
+$('#suggestion-items').addEventListener('click', event => {
+  const button = event.target.closest('[data-suggestion]');
+  if (!button || !canChange()) return;
+  const field = $('#suggestion-kind').value;
+  const brand = field === 'flavor' ? $('#suggestion-brand').value : '';
+  try {
+    submitChange(operation('suggestion-' + button.dataset.suggestion, { field, brand, value: button.dataset.value }));
+  } catch (error) {
+    toast(error.message);
   }
 });
 
@@ -567,6 +718,12 @@ document.addEventListener('click', event => {
   if (!button) return;
   if (button.dataset.start) startEditor(button.dataset.start);
   if (button.dataset.add) addRow(button.dataset.add);
+  if (button.dataset.edit || button.dataset.delete) {
+    const type = button.dataset.edit || button.dataset.delete;
+    const record = recordFor(type, button.dataset.id);
+    if (record && button.dataset.edit) startEditor(type, record);
+    if (record && button.dataset.delete) promptDelete(type, record);
+  }
   if (button.matches('[data-connect], #connection')) openConnection();
   if (button.matches('#retry')) void syncPending();
   if (button.matches('.close')) button.closest('dialog').close();

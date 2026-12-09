@@ -62,6 +62,40 @@ export function uniqueNames(values) {
   return [...labels.values()].sort((a, b) => a.localeCompare(b, 'es'));
 }
 
+export const suggestionLabels = {
+  brand: 'Marcas',
+  flavor: 'Sabores',
+  supplier: 'Proveedores',
+  customer: 'Clientes',
+  seller: 'Vendedores',
+  payment: 'Métodos de pago',
+  cost: 'Conceptos de costo',
+};
+
+function suggestionKey({ field, brand = '', value }) {
+  return JSON.stringify([field, field === 'flavor' ? nameKey(brand) : '', nameKey(value)]);
+}
+
+export function suggestionOptions(ledger, field, brand = '', includeHidden = false) {
+  const candidates = {
+    brand: () => ledger.purchases.map(item => item.brand),
+    flavor: () => ledger.purchases.filter(item => nameKey(item.brand) === nameKey(brand))
+      .flatMap(item => item.items.map(line => line.flavor)),
+    supplier: () => ledger.purchases.map(item => item.supplier),
+    customer: () => ledger.sales.map(item => item.customer),
+    seller: () => ledger.sales.map(item => item.seller),
+    payment: () => ['Efectivo', 'Transferencia', 'Tarjeta', ...ledger.sales.map(item => item.payment)],
+    cost: () => ledger.purchases.flatMap(item => item.costs.map(cost => cost.name)),
+  };
+  const hidden = (ledger.hiddenSuggestions ?? [])
+    .filter(item => item.field === field && (field !== 'flavor' || nameKey(item.brand) === nameKey(brand)));
+  const hiddenKeys = new Set(hidden.map(item => nameKey(item.value)));
+  const known = candidates[field]();
+  return uniqueNames(includeHidden ? [...known, ...hidden.map(item => item.value)] : known)
+    .map(value => ({ value, hidden: hiddenKeys.has(nameKey(value)) }))
+    .filter(item => includeHidden || !item.hidden);
+}
+
 export function stockOf(ledger) {
   const stock = new Map();
   for (const purchase of ledger.purchases) {
@@ -74,8 +108,10 @@ export function stockOf(ledger) {
   }
   for (const sale of ledger.sales) {
     for (const item of sale.items) {
-      const current = stock.get(stockKey(item.brand, item.flavor));
-      if (current) current.quantity -= item.quantity;
+      const key = stockKey(item.brand, item.flavor);
+      const current = stock.get(key) ?? { key, brand: item.brand, flavor: item.flavor, quantity: 0 };
+      current.quantity -= item.quantity;
+      stock.set(key, current);
     }
   }
   return [...stock.values()].sort((a, b) =>
@@ -83,7 +119,8 @@ export function stockOf(ledger) {
 }
 
 export const hasOperation = (ledger, id) =>
-  ledger.purchases.some(record => record.id === id) || ledger.sales.some(record => record.id === id);
+  ledger.appliedOperations?.includes(id)
+  || ledger.purchases.some(record => record.id === id) || ledger.sales.some(record => record.id === id);
 
 export function readLedger(value) {
   if (value?.version !== 1 || !Array.isArray(value.purchases) || !Array.isArray(value.sales)) {
@@ -166,17 +203,66 @@ function saleOf(ledger, record) {
 
 export function applyOperation(ledger, operation) {
   const { id, kind, record } = operation;
-  if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id) || !record) {
+  if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id) || !record || typeof record !== 'object') {
     throw new Error('Registro inválido.');
   }
   if (hasOperation(ledger, id)) return ledger;
-  const fields = { id, date: dateOf(record.date) };
   switch (kind) {
     case 'purchase':
-      return { ...ledger, purchases: [...ledger.purchases, { ...fields, ...purchaseOf(record) }] };
+      return { ...ledger, purchases: [...ledger.purchases, { id, date: dateOf(record.date), ...purchaseOf(record) }] };
     case 'sale':
-      return { ...ledger, sales: [...ledger.sales, { ...fields, ...saleOf(ledger, record) }] };
+      return { ...ledger, sales: [...ledger.sales, { id, date: dateOf(record.date), ...saleOf(ledger, record) }] };
+    case 'purchase-update':
+    case 'purchase-delete':
+    case 'sale-update':
+    case 'sale-delete':
+      return changeRecord(ledger, operation);
+    case 'suggestion-hide':
+    case 'suggestion-show':
+      return changeSuggestion(ledger, operation);
     default:
       throw new Error('Tipo de registro inválido.');
   }
+}
+
+function changeRecord(ledger, { id, kind, record, targetId, expectedRevision }) {
+  const purchase = kind.startsWith('purchase-');
+  const deleting = kind.endsWith('-delete');
+  const collection = purchase ? 'purchases' : 'sales';
+  const current = ledger[collection].find(item => item.id === targetId);
+  if (!current || (current.revision ?? 0) !== expectedRevision) {
+    throw new Error('El registro cambió desde que lo abriste. Volvé a abrirlo para continuar.');
+  }
+  const remaining = ledger[collection].filter(item => item.id !== targetId);
+  const remainingLedger = { ...ledger, [collection]: remaining };
+  let updated = remainingLedger;
+  if (!deleting) {
+    const replacement = {
+      id: targetId, revision: expectedRevision + 1, date: dateOf(record.date),
+      ...(purchase ? purchaseOf(record) : saleOf(remainingLedger, record)),
+    };
+    updated = { ...ledger, [collection]: ledger[collection].map(item => item.id === targetId ? replacement : item) };
+  }
+  if (purchase) {
+    const missing = stockOf(updated).find(item => item.quantity < 0);
+    if (missing) {
+      throw new Error('La compra dejaría sin stock a ventas registradas de ' + missing.brand
+        + ' · ' + (missing.flavor || 'Sin sabor') + '.');
+    }
+  }
+  const receipts = deleting ? [id, targetId] : [id];
+  return { ...updated, appliedOperations: [...(ledger.appliedOperations ?? []), ...receipts] };
+}
+
+function changeSuggestion(ledger, { id, kind, record }) {
+  const { field } = record;
+  if (!Object.hasOwn(suggestionLabels, field)) throw new Error('Lista de sugerencias inválida.');
+  const entry = {
+    field, value: label(record.value, 'Opción'),
+    brand: field === 'flavor' ? label(record.brand, 'Marca') : '',
+  };
+  const key = suggestionKey(entry);
+  const hiddenSuggestions = (ledger.hiddenSuggestions ?? []).filter(item => suggestionKey(item) !== key);
+  if (kind === 'suggestion-hide') hiddenSuggestions.push(entry);
+  return { ...ledger, hiddenSuggestions, appliedOperations: [...(ledger.appliedOperations ?? []), id] };
 }
